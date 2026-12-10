@@ -22,8 +22,14 @@ export async function billingIntakeRequest<T>(
     try {
       const response = await apiClient.request<T>({
         url: `${PATH}/${endpoint}`, method, data, signal,
+        // A denied company/workspace is local to this feature, not a global logout.
+        validateStatus: (status) => status >= 200 && status < 300 || status === 401 || status === 403,
         headers: { ...headers, 'X-Intake-Mode': 'staff' },
       })
+      if (response.status === 401 || response.status === 403) {
+        const denied = response.data as { error?: string } | null
+        throw new IntakeError(denied?.error ?? 'บัญชีนี้ไม่มีสิทธิ์เปิดงาน', response.status)
+      }
       return response.data
     } catch (error) {
       if (!isAxiosError(error)) throw error

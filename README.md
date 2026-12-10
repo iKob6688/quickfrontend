@@ -3,7 +3,19 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.7`
+**Current frontend version:** `0.1.8`
+
+### Version 0.1.8
+
+- New Billing workspace links use `/excel-import?job=…`. Users sign in with
+  their Odoo account in the compact Excel Import dialog, then land on the
+  linked workspace when authorized. Existing links keep their prior scope.
+- The document workspace shows only company and period selection, account
+  settings, upload, review, and handoff. Staff can open earlier periods and
+  reopen an unlocked submission. Reopening revokes the workspace's prior
+  anonymous grant and leaves accounting entries subject to the existing locks.
+- Apply `odoo-addons/patches/billing-login-0.1.8.patch` on top of the
+  deployed 0.1.6 backend before publishing the frontend.
 
 ### Version 0.1.7
 

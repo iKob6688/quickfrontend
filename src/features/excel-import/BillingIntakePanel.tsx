@@ -27,6 +27,7 @@ type Job = {
   sheet_exists?: boolean
   can_submit?: boolean
   submitted_at?: string | false
+  can_reopen?: boolean
 }
 
 export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string }) {
@@ -37,6 +38,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
   const jobId = useRef(staffWorkspace ?? window.sessionStorage.getItem('billing-intake-job') ?? '')
   const queryClient = useQueryClient()
   const [queryKey] = useState(() => ['billing-intake', crypto.randomUUID()])
+  const [reopenRequested, setReopenRequested] = useState(false)
   const [category, setCategory] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -96,6 +98,18 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
     },
   })
 
+  const reopen = useMutation({
+    mutationFn: () => billingIntakeRequest<Job>('reopen', {
+      method: 'POST',
+      headers: { 'X-Intake-Request': 'reopen', 'X-Intake-Job': jobId.current },
+    }, true),
+    onSuccess: async (snapshot) => {
+      setReopenRequested(false)
+      queryClient.setQueryData(queryKey, snapshot)
+      await queryClient.invalidateQueries({ queryKey: ['billing-accounting', true, jobId.current] })
+    },
+  })
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!file || !category || upload.isPending) return
@@ -106,7 +120,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
   }
 
   const job = jobQuery.data
-  const accessLost = jobQuery.error instanceof IntakeError && jobQuery.error.status === 401
+  const accessLost = jobQuery.error instanceof IntakeError && [401, 403].includes(jobQuery.error.status)
 
   const submitted = Boolean(job?.submitted_at)
   const metrics = job ? [
@@ -156,6 +170,23 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
               </dl>
               {job.failed > 0 && <p className="biq-notice biq-error">พบ {job.failed} ไฟล์ที่ประมวลผลไม่สำเร็จ</p>}
             </section>
+
+            {staff && submitted && job.can_reopen && (
+              <section className="biq-handoff" aria-label="เปิดงวดเพื่อแก้ไข">
+                {reopenRequested ? (
+                  <>
+                    <p>เปิดงวดนี้กลับมาแก้ไขและส่งให้ Billing อีกครั้งหรือไม่?</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="ghost" disabled={reopen.isPending} onClick={() => setReopenRequested(false)}>ยกเลิก</Button>
+                      <Button isLoading={reopen.isPending} onClick={() => reopen.mutate()}>ยืนยันเปิดงวด</Button>
+                    </div>
+                  </>
+                ) : (
+                  <Button variant="ghost" onClick={() => setReopenRequested(true)}>เปิดงวดเพื่อแก้ไข</Button>
+                )}
+                {reopen.error && <p role="alert" className="biq-error">{reopen.error.message}</p>}
+              </section>
+            )}
 
             {job.supports_accounting_setup && (
               <BillingAccountingCard jobId={String(job.id)} staff={staff}

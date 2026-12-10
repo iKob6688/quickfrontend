@@ -1,0 +1,213 @@
+--- a/adt_th_api/controllers/api_billing.py
++++ b/adt_th_api/controllers/api_billing.py
+@@ -3,8 +3,7 @@
+ import logging
+ import re
+ import secrets
+-from datetime import timedelta
+-from urllib.parse import urlsplit
++from urllib.parse import urlencode, urlsplit
+
+ from markupsafe import Markup
+
+@@ -30,13 +29,14 @@
+     return hashlib.sha256(token.encode('ascii')).hexdigest()
+
+
+-def intake_frontend_url(env, token):
++def intake_frontend_url(env, token=None, *, workspace_id=None):
+     origin = env['ir.config_parameter'].sudo().get_param('adt_th_api.billing_intake_origin', '')
+     parsed = urlsplit(origin)
+     if (parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password
+             or parsed.path not in ('', '/') or parsed.query or parsed.fragment):
+         raise UserError(_('Configure the HTTPS frontend origin for Billing intake.'))
+-    return origin.rstrip('/') + '/excel-import#' + token
++    page = origin.rstrip('/') + '/excel-import'
++    return page + '?' + urlencode({'job': workspace_id}) if workspace_id else page + '#' + token
+
+
+ class AdtBillingApiController(AdtApiBaseController):
+@@ -201,31 +201,21 @@
+         if workspace.preparation_state != 'ready' and operation == 'issue':
+             return self._intake_error(_('พื้นที่รับเอกสารยังไม่พร้อม'), 409)
+
+-        workspace._intake_lock()
+-        params = request.env['ir.config_parameter'].sudo()
+-        key = workspace._intake_parameter_key()
+         if operation == 'revoke':
+-            params.set_param(key, False)
++            workspace._intake_lock()
++            request.env['ir.config_parameter'].sudo().set_param(workspace._intake_parameter_key(), False)
+             return self._intake_response({'revoked': True})
+-        token = 'w%s.%s' % (workspace.id, secrets.token_urlsafe(32))
+-        try:
+-            url = intake_frontend_url(request.env, token)
++        try:
++            url = intake_frontend_url(request.env, workspace_id=workspace.id)
+         except UserError as error:
+             return self._intake_error(str(error), 503)
+-        expires = fields.Datetime.now() + timedelta(days=7)
+-        params.set_param(key, json.dumps({
+-            'digest': intake_digest(token),
+-            'company': company.id,
+-            'period': period,
+-            'issuer': request.env.uid,
+-            'expires': fields.Datetime.to_string(expires),
+-        }))
+         if kwargs.get('output') == 'json':
+-            return self._intake_response({'url': url, 'expires': fields.Datetime.to_string(expires)})
++            return self._intake_response({'url': url})
+         return request.make_response(Markup(
+             '<!doctype html><html lang="th"><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+             '<title>ลิงก์รับเอกสาร</title><main style="max-width:48rem;margin:3rem auto;padding:1rem">'
+             '<h1>ลิงก์รับเอกสาร</h1><p>{} · {}</p>'
++            '<p>ผู้รับลิงก์ต้องเข้าสู่ระบบด้วยบัญชี Odoo ที่มีสิทธิ์บริษัทนี้</p>'
+             '<label>คัดลอกลิงก์นี้เพื่อส่งทาง LINE<br>'
+             '<input readonly size="78" value="{}" onclick="this.select()"></label></main></html>'
+         ).format(company.name, period, url), headers=[
+@@ -306,17 +296,35 @@
+         return target.sudo()
+
+     @http.route(INTAKE_API + '/workspaces', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
+-    def intake_workspaces(self):
++    def intake_workspaces(self, company_id=None, workspace_id=None, **kwargs):
+         if request.httprequest.headers.get('X-Intake-Mode') != 'staff':
+             return self._intake_denied()
+         user = self._intake_staff_user()
+         if not user:
+             return self._intake_denied()
+         companies = user.company_ids.filtered('active').sorted('name')
++        if request.httprequest.method == 'GET' and company_id is not None:
++            if not re.fullmatch(r'[1-9][0-9]{0,8}', str(company_id)):
++                return self._intake_error(_('บริษัทไม่ถูกต้อง'), 400)
++            company = companies.filtered(lambda item: item.id == int(company_id))
++            if not company:
++                return self._intake_denied()
++            workspaces = request.env['company.drive.workspace'].with_user(user).with_context(
++                allowed_company_ids=company.ids,
++            ).search([('company_id', '=', company.id)], order='period desc', limit=24)
++            return self._intake_response({'workspaces': [
++                {'id': workspace.id, 'period': workspace.period} for workspace in workspaces
++            ]})
+         if request.httprequest.method == 'GET':
++            current = request.env['company.drive.workspace']
++            if re.fullmatch(r'[1-9][0-9]{0,8}', str(workspace_id or '')):
++                current = current.sudo().search([
++                    ('id', '=', int(workspace_id)), ('company_id', 'in', companies.ids),
++                ], limit=1)
+             return self._intake_response({
+                 'companies': [{'id': company.id, 'name': company.name} for company in companies],
+-                'period': fields.Date.context_today(user.with_context(tz='Asia/Bangkok')).strftime('%Y-%m'),
++                'current_company_id': current.company_id.id or False,
++                'period': current.period or fields.Date.context_today(user.with_context(tz='Asia/Bangkok')).strftime('%Y-%m'),
+             })
+         if request.httprequest.headers.get('X-Intake-Request') != 'workspace':
+             return self._intake_denied()
+@@ -349,6 +357,8 @@
+         return None
+
+     def _intake_denied(self):
++        if request.httprequest.headers.get('X-Intake-Mode') == 'staff':
++            return self._intake_error(_('บัญชีนี้ไม่มีสิทธิ์เปิดงานบัญชีที่เลือก'), 403)
+         return self._intake_error(_('ลิงก์ใช้งานไม่ได้หรือหมดอายุ กรุณาขอลิงก์ใหม่'), 401)
+
+     @http.route(INTAKE_API + '/session', type='http', auth='public', methods=['POST'], csrf=False)
+@@ -362,10 +372,15 @@
+                             samesite='Strict', path=INTAKE_API)
+         return response
+
++    def _intake_snapshot_for_request(self, target):
++        if target._name == 'company.drive.workspace':
++            return target._intake_snapshot(staff=request.httprequest.headers.get('X-Intake-Mode') == 'staff')
++        return target._intake_snapshot()
++
+     @http.route(INTAKE_API + '/job', type='http', auth='public', methods=['GET'])
+     def intake_job(self):
+         target = self._intake_session_target()
+-        return self._intake_response(target._intake_snapshot()) if target else self._intake_denied()
++        return self._intake_response(self._intake_snapshot_for_request(target)) if target else self._intake_denied()
+
+     @http.route(INTAKE_API + '/upload', type='http', auth='public', methods=['POST'], csrf=False)
+     def intake_upload(self):
+@@ -391,7 +406,7 @@
+                 raise
+             _logger.warning('Drive rejected an intake upload (%s)', error.resp.status)
+             return self._intake_error(_('ระบบจัดเก็บเอกสารขัดข้อง กรุณาลองอีกครั้ง'), 503)
+-        return self._intake_response(target._intake_snapshot())
++        return self._intake_response(self._intake_snapshot_for_request(target))
+
+     def _intake_review_row(self, entry):
+         from odoo.addons.adt_company_drive_accounting.models.sheet_review import (
+@@ -545,7 +560,7 @@
+             target._intake_submit()
+         except UserError as error:
+             return self._intake_error(str(error), 409)
+-        return self._intake_response(target._intake_snapshot())
++        return self._intake_response(self._intake_snapshot_for_request(target))
+
+     @http.route(INTAKE_API + '/accounting', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
+     def intake_accounting(self):
+@@ -575,3 +590,17 @@
+             return self._intake_denied()
+         except UserError as error:
+             return self._intake_error(str(error), 409)
++
++    @http.route(INTAKE_API + '/reopen', type='http', auth='public', methods=['POST'], csrf=False)
++    def intake_reopen(self):
++        if (request.httprequest.headers.get('X-Intake-Mode') != 'staff'
++                or request.httprequest.headers.get('X-Intake-Request') != 'reopen'):
++            return self._intake_denied()
++        target = self._intake_staff_target(lock=True)
++        if not target:
++            return self._intake_denied()
++        try:
++            target._intake_reopen()
++        except (AccessError, UserError) as error:
++            return self._intake_error(str(error), 409)
++        return self._intake_response(self._intake_snapshot_for_request(target))
+--- a/adt_company_drive_accounting/models/workspace.py
++++ b/adt_company_drive_accounting/models/workspace.py
+@@ -358,6 +358,26 @@
+         )
+         self.invalidate_recordset(['status_text'])
+
++    def _intake_can_reopen(self):
++        self.ensure_one()
++        if not self._intake_submitted_at() or self.preparation_state != 'ready':
++            return False
++        if self._period_batches().filtered(lambda batch: batch.closed_at or batch.purged_at):
++            return False
++        first_day = fields.Date.to_date(self.period + '-01')
++        return not self.company_id._get_lock_date_violations(first_day)
++
++    def _intake_reopen(self):
++        self._check_user(accounting=True)
++        if not self._intake_submitted_at():
++            return
++        if not self._intake_can_reopen():
++            raise UserError(_('เปิดงวดนี้ไม่ได้เนื่องจากพื้นที่ยังไม่พร้อม หรืองวดบัญชีถูกล็อกแล้ว'))
++        params = self.env['ir.config_parameter'].sudo()
++        params.set_param(self._intake_parameter_key(), False)
++        params.set_param(self._intake_handoff_key(), False)
++        self.invalidate_recordset(['status_text'])
++
+     def _intake_has_sheet(self):
+         return bool(self._period_batches().filtered(lambda batch: batch.sheet_id and not batch.purged_at))
+
+@@ -450,7 +470,7 @@
+             raise UserError(_('กรุณายืนยันการตั้งค่าขาบัญชีก่อนสร้าง Google Sheet'))
+         return self._intake_accounting_setup()
+
+-    def _intake_snapshot(self):
++    def _intake_snapshot(self, staff=False):
+         documents = self.batch_ids.document_ids
+         has_sheet = self._intake_has_sheet()
+         staged = len(self._intake_staged_sources()) if not has_sheet else 0
+@@ -465,6 +485,7 @@
+             'supports_review': True,
+             'submitted_at': self._intake_submitted_at() or False,
+             'can_submit': self._intake_open() and self._intake_can_submit(),
++            'can_reopen': staff and self._intake_can_reopen(),
+             'total': len(documents) + staged, 'stored': len(documents) + staged,
+             'ocr_done': len(documents.filtered(lambda doc: doc.state in ('review', 'ready', 'done'))),
+             'sheet_synced': len(documents.filtered(

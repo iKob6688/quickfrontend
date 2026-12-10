@@ -23,7 +23,7 @@ function toUserLoginError(raw?: string) {
   return 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'
 }
 
-export function LoginPage() {
+export function LoginPage({ compact = false }: { compact?: boolean }) {
   const navigate = useNavigate()
   const location = useLocation()
   const login = useAuthStore((s) => s.login)
@@ -40,7 +40,7 @@ export function LoginPage() {
     if (isLoading) return
     try {
       await login({ login: username, password })
-      const redirectTo =
+      const redirectTo = compact ? location.pathname + location.search :
         (location.state as { from?: string } | null)?.from ?? '/dashboard'
       navigate(redirectTo, { replace: true })
     } catch {
@@ -53,7 +53,8 @@ export function LoginPage() {
       className="min-vh-100 d-flex align-items-center justify-content-center px-3"
       style={{ background: 'var(--qf-body-bg)' }}
     >
-      <div className="w-100" style={{ maxWidth: 440 }}>
+      <div className="w-100" style={{ maxWidth: compact ? 370 : 440 }}
+        role={compact ? 'dialog' : undefined} aria-modal={compact || undefined} aria-labelledby="erp-login-title">
         <Card className="border-0 shadow-lg p-3 p-sm-4 bg-white" style={{ borderRadius: '24px' }}>
           <div className="p-3">
             <div className="text-center mb-4">
@@ -62,14 +63,16 @@ export function LoginPage() {
                 alt="CHONLATEE PRO"
                 className="mb-4"
                 style={{
-                  width: 'clamp(184px, 58%, 236px)',
+                  width: compact ? '125px' : 'clamp(184px, 58%, 236px)',
                   height: 'auto',
                   display: 'inline-block',
                 }}
               />
-              <h1 className="h4 fw-bold text-dark mb-2">Login เพื่อเข้าสู่ระบบ</h1>
+              <h1 id="erp-login-title" className="h4 fw-bold text-dark mb-2">
+                {compact ? 'เข้าสู่ระบบงานเอกสาร' : 'Login เพื่อเข้าสู่ระบบ'}
+              </h1>
               <p className="text-muted small mb-0">
-                ระบบงานบัญชีออนไลน์และเอกสารสำหรับธุรกิจไทยระดับ enterprise
+                {compact ? 'ใช้บัญชี Odoo เพื่อเปิดงานของบริษัทในลิงก์' : 'ระบบงานบัญชีออนไลน์และเอกสารสำหรับธุรกิจไทยระดับ enterprise'}
               </p>
             </div>
 
@@ -81,6 +84,7 @@ export function LoginPage() {
                 <Input
                   id="login"
                   required
+                  autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="username หรือ อีเมล"
@@ -95,6 +99,7 @@ export function LoginPage() {
                   id="password"
                   type={showPassword ? 'text' : 'password'}
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="รหัสผ่าน ของคุณ"
@@ -127,11 +132,13 @@ export function LoginPage() {
                 เข้าสู่ระบบ CHONLATEE PRO
               </Button>
 
-              <div className="text-center mt-3">
-                <p className="text-muted mb-0" style={{ fontSize: '0.75rem', lineHeight: '1.4' }}>
-                  ระบบจะเชื่อมต่อข้อมูลบริษัทของคุณอย่างปลอดภัยและเข้าสู่ Dashboard โดยตรง
-                </p>
-              </div>
+              {!compact && (
+                <div className="text-center mt-3">
+                  <p className="text-muted mb-0" style={{ fontSize: '0.75rem', lineHeight: '1.4' }}>
+                    ระบบจะเชื่อมต่อข้อมูลบริษัทของคุณอย่างปลอดภัยและเข้าสู่ Dashboard โดยตรง
+                  </p>
+                </div>
+              )}
             </form>
           </div>
         </Card>

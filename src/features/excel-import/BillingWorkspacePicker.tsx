@@ -1,18 +1,31 @@
-import type { FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { billingIntakeRequest, IntakeError } from './billingIntakeApi'
 
-type Options = { companies: { id: number; name: string }[]; period: string }
+type Options = { companies: { id: number; name: string }[]; period: string; current_company_id?: number | false }
 
-export function BillingWorkspacePicker({ onOpen, selected }: {
+export function BillingWorkspacePicker({ onOpen, selected, currentWorkspace }: {
   onOpen: (workspaceId: number) => void
   selected: boolean
+  currentWorkspace?: string
 }) {
   const options = useQuery({
-    queryKey: ['billing-staff-workspaces'],
-    queryFn: () => billingIntakeRequest<Options>('workspaces', {}, true),
+    queryKey: ['billing-staff-workspaces', 'options', currentWorkspace],
+    queryFn: () => billingIntakeRequest<Options>(
+      currentWorkspace ? `workspaces?workspace_id=${encodeURIComponent(currentWorkspace)}` : 'workspaces', {}, true,
+    ),
+    retry: false,
+  })
+  const [company, setCompany] = useState('')
+  const companyId = company || String(options.data?.current_company_id || options.data?.companies[0]?.id || '')
+  const recent = useQuery({
+    queryKey: ['billing-staff-workspaces', companyId],
+    enabled: !!companyId,
+    queryFn: () => billingIntakeRequest<{ workspaces: { id: number; period: string }[] }>(
+      `workspaces?company_id=${encodeURIComponent(companyId)}`, {}, true,
+    ),
     retry: false,
   })
   const open = useMutation({
@@ -35,7 +48,7 @@ export function BillingWorkspacePicker({ onOpen, selected }: {
     }
   }
 
-  if (options.error instanceof IntakeError && options.error.status === 401 && !selected) return null
+  if (options.error instanceof IntakeError && [401, 403].includes(options.error.status) && !selected) return null
 
   return (
     <Card header={<h2 className="mb-0 text-base font-semibold">งานเอกสารบัญชีรายเดือน</h2>}>
@@ -45,7 +58,8 @@ export function BillingWorkspacePicker({ onOpen, selected }: {
         <form className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,auto)_auto] sm:items-end" onSubmit={submit}>
           <label>
             บริษัท
-            <select className="form-select" aria-label="บริษัทสำหรับงานบัญชี" name="company_id" required disabled={open.isPending}>
+            <select className="form-select" aria-label="บริษัทสำหรับงานบัญชี" name="company_id" defaultValue={companyId} required disabled={open.isPending}
+              onChange={(event) => setCompany(event.target.value)}>
               {options.data.companies.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
@@ -56,6 +70,19 @@ export function BillingWorkspacePicker({ onOpen, selected }: {
           </label>
           <Button type="submit" isLoading={open.isPending}>เปิดหรือสร้างงวดงาน</Button>
           {open.error && <p className="sm:col-span-3" role="alert">{open.error.message}</p>}
+          {!!recent.data?.workspaces?.length && (
+            <label className="sm:col-span-3">
+              เปิดงวดที่มีอยู่
+              <select className="form-select" value="" aria-label="เปิดงวดที่มีอยู่"
+                disabled={open.isPending} onChange={(event) => {
+                  const id = Number(event.target.value)
+                  if (id) onOpen(id)
+                }}>
+                <option value="">เลือกงวดเดิม</option>
+                {recent.data.workspaces.map(({ id, period }) => <option key={id} value={id}>{period}</option>)}
+              </select>
+            </label>
+          )}
         </form>
       ) : <p>ยังไม่มีบริษัทที่เปิดงานบัญชีได้ใน Odoo</p>)}
     </Card>
