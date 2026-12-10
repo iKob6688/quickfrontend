@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ExcelFileDropzone } from './ExcelFileDropzone'
 import { ExcelIcon } from '@/components/icons/ExcelIcon'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -36,23 +37,6 @@ export function ExcelUploadCard({ importType }: Props) {
   const onFileSelected = async (file: File) => {
     await loadFile(file)
     setPhase('preview')
-  }
-
-  const handleInputChange: React.ChangeEventHandler<HTMLInputElement> = async (
-    e,
-  ) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      await onFileSelected(file)
-    }
-  }
-
-  const handleDrop: React.DragEventHandler<HTMLDivElement> = async (e) => {
-    e.preventDefault()
-    const file = e.dataTransfer.files?.[0]
-    if (file) {
-      await onFileSelected(file)
-    }
   }
 
   const handleUpload = async () => {
@@ -122,24 +106,12 @@ export function ExcelUploadCard({ importType }: Props) {
         </div>
       }
     >
-      <div
-        className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-3xl border border-dashed border-primary/40 bg-bgLight/60 px-4 py-6 text-center text-xs text-surfaceDark/70"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={handleDrop}
-      >
-        <p className="font-medium text-surfaceDark">
-          ลากไฟล์มาวาง หรือคลิกเพื่อเลือกไฟล์
-        </p>
-        <p className="text-[11px] text-surfaceDark/70">
-          สูงสุด 10 MB · .xlsx เท่านั้น
-        </p>
-        <input
-          type="file"
-          accept=".xlsx"
-          className="mt-3"
-          onChange={handleInputChange}
-        />
-      </div>
+      <ExcelFileDropzone
+        accept=".xlsx"
+        help="สูงสุด 10 MB · .xlsx เท่านั้น"
+        label="เลือกไฟล์ Excel"
+        onSelect={(file) => void onFileSelected(file)}
+      />
 
       {error && (
         <p className="mt-2 text-xs text-accentPink">

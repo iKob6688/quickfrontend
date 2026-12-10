@@ -3,9 +3,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { PageHeader } from '@/components/ui/PageHeader'
+import { PageContainer } from '@/components/layout/PageContainer'
+import { AppLogo } from '@/components/icons/AppLogo'
+import { ExcelIcon } from '@/components/icons/ExcelIcon'
+import { ExcelFileDropzone } from './ExcelFileDropzone'
+import { BillingReviewCard } from './BillingReviewCard'
 
 type Job = {
-  id: number
+  id: number | string
   name: string
   company: string
   period: string
@@ -16,6 +22,9 @@ type Job = {
   ocr_done: number
   sheet_synced: number
   failed: number
+  supports_review?: boolean
+  can_submit?: boolean
+  submitted_at?: string | false
 }
 
 class IntakeError extends Error {
@@ -92,6 +101,16 @@ export function BillingIntakePanel() {
     },
   })
 
+  const handoff = useMutation({
+    mutationFn: () => intake('submit', {
+      method: 'POST',
+      headers: { 'X-Intake-Request': 'submit', 'X-Intake-Job': jobId.current },
+    }),
+    onSuccess: (snapshot) => {
+      queryClient.setQueryData(queryKey, snapshot)
+    },
+  })
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!file || !category || upload.isPending) return
@@ -105,7 +124,20 @@ export function BillingIntakePanel() {
   const accessLost = jobQuery.error instanceof IntakeError && jobQuery.error.status === 401
 
   return (
-    <div className="grid gap-4">
+    <div className="min-h-screen">
+      <header className="sticky-top qf-shell-header">
+        <div className="container-fluid qf-header__inner flex items-center gap-3 px-4 py-3">
+          <AppLogo size="sm" tone="light" />
+          {job && !accessLost && <span className="truncate font-semibold">{job.company}</span>}
+        </div>
+      </header>
+      <PageContainer fluid>
+        <PageHeader
+          title="นำเข้าข้อมูลจาก Excel"
+          subtitle="อัปโหลดและตรวจเอกสารบัญชีประจำงวด"
+          breadcrumb="Tools · Excel Import"
+        />
+        <div className="grid gap-4">
       {jobQuery.isPending && <p role="status">กำลังโหลดข้อมูลงาน…</p>}
       {jobQuery.error && (
         <div role="alert">
@@ -127,8 +159,15 @@ export function BillingIntakePanel() {
             </dl>
             {job.failed > 0 && <p className="mt-2">พบ {job.failed} ไฟล์ที่ประมวลผลไม่สำเร็จ</p>}
           </Card>
-          <Card>
-            <h2 className="text-lg font-semibold">อัปโหลดเอกสาร</h2>
+          <Card header={
+            <div className="flex items-center gap-2">
+              <ExcelIcon size={20} />
+              <div>
+                <h2 className="mb-0 text-sm font-medium">อัปโหลดเอกสาร</h2>
+                <p className="mb-0 text-xs">PDF, JPG หรือ PNG</p>
+              </div>
+            </div>
+          }>
             {job.can_upload ? (
               <form className="mt-3 grid gap-3" onSubmit={submit}>
                 <label className="grid gap-1">
@@ -141,15 +180,10 @@ export function BillingIntakePanel() {
                     <option value="expense">ค่าใช้จ่าย</option>
                   </select>
                 </label>
-                <label className="grid gap-1">
-                  ไฟล์ PDF, JPG หรือ PNG
-                  <input className="form-control" type="file" accept=".pdf,.jpg,.jpeg,.png"
-                    ref={fileInput} disabled={upload.isPending} required
-                    onChange={(event) => {
-                      setFile(event.target.files?.[0] ?? null)
-                      upload.reset()
-                    }} />
-                </label>
+                <ExcelFileDropzone accept=".pdf,.jpg,.jpeg,.png" help="PDF, JPG หรือ PNG"
+                  label="เลือกไฟล์เอกสาร" inputRef={fileInput} disabled={upload.isPending}
+                  onSelect={(selected) => { setFile(selected); upload.reset() }} />
+                {file && <p className="mb-0 text-sm">{file.name}</p>}
                 <Button type="submit" disabled={!category || !file || !!jobQuery.error}
                   isLoading={upload.isPending}>
                   อัปโหลดเอกสาร
@@ -159,8 +193,26 @@ export function BillingIntakePanel() {
               </form>
             ) : <p>งานนี้ปิดรับเอกสารแล้ว</p>}
           </Card>
+          {job.supports_review && (
+            <>
+              <BillingReviewCard jobId={String(job.id)} editable={!job.submitted_at}
+                onChange={() => queryClient.invalidateQueries({ queryKey })} />
+              <Card>
+                {!job.can_submit && !job.submitted_at && (
+                  <p>ตรวจรายการให้ครบและรอให้ Billing อ่านผลจากชีตก่อนส่งงาน</p>
+                )}
+                {job.submitted_at ? <p role="status">ส่งงานให้ Billing แล้ว</p> : (
+                  <Button disabled={!job.can_submit} isLoading={handoff.isPending}
+                    onClick={() => handoff.mutate()}>ส่งงานให้ Billing</Button>
+                )}
+                {handoff.error && <p role="alert">{handoff.error.message}</p>}
+              </Card>
+            </>
+          )}
         </>
       )}
+        </div>
+      </PageContainer>
     </div>
   )
 }

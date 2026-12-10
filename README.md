@@ -3,13 +3,38 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.3`
+**Current frontend version:** `0.1.4`
+
+### Version 0.1.4
+
+- The job link uses the Excel Import header, upload card and drop zone. It
+  displays the selected Billing company and period with Drive, OCR, and Sheet
+  progress.
+- Review edits use the existing Billing Sheet parser through `adt_th_api`.
+  Submit records the handoff after Billing reads the reviewed rows back.
+- Verified before deployment with one explicitly marked synthetic purchase
+  document for the approved November 2026 workspace in `q01`. The handoff
+  did not create an accounting move.
 
 ### Version 0.1.3
 
 - The existing `/excel-import` page handles both normal Excel imports and
   job-scoped customer uploads. A Billing link opens the job and progress on
   that path. Previously issued `/excel-import/job` links redirect there.
+
+### Chonlatee Billing intake on q01
+
+Select the company and accounting month in Chonlatee Billing, then choose
+**สร้างลิงก์รับเอกสาร**. The existing `adt_th_api` Billing controller issues
+the scoped link and serves the intake session, job and upload APIs. Configure
+`adt_th_api.billing_intake_origin` in Odoo with the HTTPS origin serving
+`/excel-import`. The frontend derives the accounting company and period from
+the validated link and its API response.
+
+A monthly workspace link uses the selected Billing workspace and its existing
+Drive folders, OCR processing and monthly Sheet. Legacy Billing work links use
+the same API controller and stay scoped to their original Billing work.
+The manager can revoke a workspace link from the same Billing panel.
 
 ### Version 0.1.2
 
