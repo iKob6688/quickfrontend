@@ -16,8 +16,11 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
   database before publishing the frontend. The add-on depends on Chonlatee Billing
   and Chonlatee Visual AI Office. Route `/api/th/v1/billing-intake/*` to Odoo and
   serve the React app for `/excel-import/job`. On the `chonlatee` SSH host, iacc
-  serves `/opt/react/quickfrontend/dist` and proxies its API to `odoo18` on port
-  8069. The iacc frontend targets `q01`.
+  serves `/opt/react/quickfrontend/dist` and proxies regular API calls to
+  `odoo18` on port 8069. The intake API uses the loopback-only
+  `odoo18-iacc-intake` service on port 8073 with database filter `^q01$`,
+  because anonymous requests cannot choose between the databases on the main
+  service. Cron remains on the main Odoo service.
 - Smoke-test the page and API over HTTPS. From a test Billing job, check that a
   valid link opens the correct job, upload queues the file, AI Office shows the
   same counts, and revocation invalidates the session.
