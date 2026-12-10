@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { billingIntakeRequest } from './billingIntakeApi'
 
 type Cell = string | number | boolean
 type Column = { key: string; label: string; kind: 'text' | 'number' | 'date' }
@@ -25,28 +26,25 @@ const categoryLabels: Record<string, string> = {
 
 type Props = {
   jobId: string
+  staff: boolean
   editable: boolean
   onChange: () => Promise<void>
 }
 
-async function reviewRequest<T>(jobId: string, path: string, data?: unknown): Promise<T> {
-  const response = await fetch(`/api/th/v1/billing-intake/review${path}`, {
+function reviewRequest<T>(staff: boolean, jobId: string, path: string, data?: object): Promise<T> {
+  return billingIntakeRequest<T>(`review${path}`, {
     method: data ? 'POST' : 'GET',
     headers: {
       'X-Intake-Job': jobId,
-      ...(data ? { 'Content-Type': 'application/json', 'X-Intake-Request': 'review' } : {}),
+      ...(data ? { 'X-Intake-Request': 'review' } : {}),
     },
-    body: data ? JSON.stringify(data) : undefined,
-  })
-  const result = await response.json().catch(() => null)
-  if (!response.ok || !result) {
-    throw new Error(result?.error ?? 'โหลดข้อมูลตรวจรายการไม่ได้')
-  }
-  return result
+    data,
+  }, staff)
 }
 
-function ReviewForm({ jobId, entry, review, editable, refresh }: {
+function ReviewForm({ jobId, staff, entry, review, editable, refresh }: {
   jobId: string
+  staff: boolean
   entry: Entry
   review: Review
   editable: boolean
@@ -55,7 +53,7 @@ function ReviewForm({ jobId, entry, review, editable, refresh }: {
   const [changes, setChanges] = useState<Record<string, Cell>>({})
   const [reviewed, setReviewed] = useState(review.reviewed)
   const save = useMutation({
-    mutationFn: () => reviewRequest<Review>(jobId, `/${entry.id}`, {
+    mutationFn: () => reviewRequest<Review>(staff, jobId, `/${entry.id}`, {
       revision: review.revision, changes, reviewed,
     }),
     onSuccess: refresh,
@@ -131,22 +129,22 @@ function ReviewForm({ jobId, entry, review, editable, refresh }: {
   )
 }
 
-export function BillingReviewCard({ jobId, editable, onChange }: Props) {
+export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
   const [cursor, setCursor] = useState(0)
   const [savedId, setSavedId] = useState<number | null>(null)
   const detailTitle = useRef<HTMLHeadingElement>(null)
   const entryButton = useRef<HTMLButtonElement>(null)
   const [active, setActive] = useState<Entry | null>(null)
   const queue = useQuery({
-    queryKey: ['billing-review', jobId, cursor],
-    queryFn: () => reviewRequest<Queue>(jobId, `?after=${cursor}`),
+    queryKey: ['billing-review', staff, jobId, cursor],
+    queryFn: () => reviewRequest<Queue>(staff, jobId, `?after=${cursor}`),
     retry: false,
     refetchInterval: 10_000,
   })
   const detail = useQuery({
-    queryKey: ['billing-review', jobId, active?.id, 'detail'],
+    queryKey: ['billing-review', staff, jobId, active?.id, 'detail'],
     enabled: !!active,
-    queryFn: () => reviewRequest<Review>(jobId, `/${active?.id}`),
+    queryFn: () => reviewRequest<Review>(staff, jobId, `/${active?.id}`),
     retry: false,
   })
 
@@ -214,7 +212,7 @@ export function BillingReviewCard({ jobId, editable, onChange }: Props) {
               {detail.error && <p className="biq-notice biq-error" role="alert">{detail.error.message}</p>}
               {editable && !selected.reviewed && savedId === selected.id && <p className="biq-notice" role="status">บันทึกลงชีตแล้ว รอ Billing อ่านผล</p>}
               {detail.data && (
-                <ReviewForm key={`${selected.id}:${detail.data.revision}`} jobId={jobId}
+                <ReviewForm key={`${selected.id}:${detail.data.revision}`} jobId={jobId} staff={staff}
                   entry={selected} review={detail.data} editable={editable} refresh={refresh} />
               )}
             </section>

@@ -7,6 +7,7 @@ import { AppLogo } from '@/components/icons/AppLogo'
 import { ExcelFileDropzone } from './ExcelFileDropzone'
 import { BillingReviewCard } from './BillingReviewCard'
 import { BillingAccountingCard } from './BillingAccountingCard'
+import { billingIntakeRequest, IntakeError } from './billingIntakeApi'
 import './billing-intake.css'
 
 type Job = {
@@ -28,32 +29,12 @@ type Job = {
   submitted_at?: string | false
 }
 
-class IntakeError extends Error {
-  readonly status: number
-
-  constructor(message: string, status: number) {
-    super(message)
-    this.status = status
-  }
-}
-
-async function intake(path: string, options?: RequestInit): Promise<Job> {
-  const response = await fetch(`/api/th/v1/billing-intake/${path}`, options)
-  const result = await response.json().catch(() => null)
-  if (!response.ok || !result || typeof result.total !== 'number') {
-    throw new IntakeError(
-      result?.error ?? 'เชื่อมต่อระบบรับเอกสารไม่ได้ กรุณาลองอีกครั้ง',
-      response.status,
-    )
-  }
-  return result
-}
-
-export function BillingIntakePanel() {
+export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string }) {
+  const staff = !!staffWorkspace
   const location = useLocation()
   const navigate = useNavigate()
   const token = useRef(location.hash.slice(1))
-  const jobId = useRef(window.sessionStorage.getItem('billing-intake-job') ?? '')
+  const jobId = useRef(staffWorkspace ?? window.sessionStorage.getItem('billing-intake-job') ?? '')
   const queryClient = useQueryClient()
   const [queryKey] = useState(() => ['billing-intake', crypto.randomUUID()])
   const [category, setCategory] = useState('')
@@ -63,11 +44,11 @@ export function BillingIntakePanel() {
   const jobQuery = useQuery({
     queryKey,
     queryFn: async ({ signal }) => {
-      if (!token.current) return intake('job', {
+      if (staff || !token.current) return billingIntakeRequest<Job>('job', {
         headers: { 'X-Intake-Job': jobId.current },
         signal,
-      })
-      const job = await intake('session', {
+      }, staff)
+      const job = await billingIntakeRequest<Job>('session', {
         method: 'POST',
         headers: { 'X-Intake-Token': token.current },
         signal,
@@ -84,16 +65,19 @@ export function BillingIntakePanel() {
 
   const upload = useMutation({
     mutationFn: async (body: FormData) => {
-      return intake('upload', {
+      return billingIntakeRequest<Job>('upload', {
         method: 'POST',
         headers: { 'X-Intake-Request': 'upload', 'X-Intake-Job': jobId.current },
-        body,
-      })
+        data: body,
+      }, staff)
     },
     onSuccess: async () => {
       setFile(null)
       if (fileInput.current) fileInput.current.value = ''
-      await queryClient.invalidateQueries({ queryKey })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({ queryKey: ['billing-accounting', staff, jobId.current] }),
+      ])
     },
     onError: (error) => {
       if (error instanceof IntakeError && [401, 409].includes(error.status)) {
@@ -103,10 +87,10 @@ export function BillingIntakePanel() {
   })
 
   const handoff = useMutation({
-    mutationFn: () => intake('submit', {
+    mutationFn: () => billingIntakeRequest<Job>('submit', {
       method: 'POST',
       headers: { 'X-Intake-Request': 'submit', 'X-Intake-Job': jobId.current },
-    }),
+    }, staff),
     onSuccess: (snapshot) => {
       queryClient.setQueryData(queryKey, snapshot)
     },
@@ -134,12 +118,12 @@ export function BillingIntakePanel() {
 
   return (
     <div className="billing-intake">
-      <header className="biq-brand">
+      {!staff && <header className="biq-brand">
         <div className="biq-frame biq-brand-inner">
           <AppLogo size="sm" tone="light" />
           <span>Excel Import</span>
         </div>
-      </header>
+      </header>}
       <main className="biq-frame biq-main">
         {jobQuery.isPending && <p className="biq-notice" role="status">กำลังโหลดข้อมูลงาน…</p>}
         {jobQuery.error && (
@@ -174,10 +158,10 @@ export function BillingIntakePanel() {
             </section>
 
             {job.supports_accounting_setup && (
-              <BillingAccountingCard jobId={String(job.id)}
+              <BillingAccountingCard jobId={String(job.id)} staff={staff}
                 onChange={() => queryClient.invalidateQueries({ queryKey })} />
             )}
-            {!submitted && (!job.supports_accounting_setup || job.sheet_exists) && (
+            {!submitted && (
               <Card className="biq-card" header={<h2>อัปโหลดเอกสาร</h2>}>
                 {job.can_upload ? (
                   <form className="biq-upload" onSubmit={submit}>
@@ -200,15 +184,17 @@ export function BillingIntakePanel() {
                         isLoading={upload.isPending}>อัปโหลดเอกสาร</Button>
                     </div>
                     {upload.error && <p className="biq-notice biq-error" role="alert">{upload.error.message}</p>}
-                    {upload.isSuccess && <p className="biq-notice" role="status">รับไฟล์แล้ว ติดตามผล OCR ได้จากความคืบหน้าด้านบน</p>}
+                    {upload.isSuccess && <p className="biq-notice" role="status">{job.supports_accounting_setup && !job.sheet_exists
+                      ? 'เก็บไฟล์ใน Drive แล้ว ยืนยันขาบัญชีและสร้าง Google Sheet เพื่อเริ่ม OCR'
+                      : 'รับไฟล์แล้ว ติดตามผล OCR ได้จากความคืบหน้าด้านบน'}</p>}
                   </form>
-                ) : <p>งานนี้ปิดรับเอกสารแล้ว</p>}
+                ) : <p>ยังอัปโหลดไม่ได้ ตรวจสถานะการเตรียม Drive ของงวดด้านบน</p>}
               </Card>
             )}
 
             {job.supports_review && (!job.supports_accounting_setup || job.sheet_exists) && (
               <>
-                <BillingReviewCard jobId={String(job.id)} editable={!submitted}
+                <BillingReviewCard jobId={String(job.id)} staff={staff} editable={!submitted}
                   onChange={() => queryClient.invalidateQueries({ queryKey })} />
                 {!submitted && (
                   <section className="biq-handoff" aria-label="ส่งงานให้ Billing">

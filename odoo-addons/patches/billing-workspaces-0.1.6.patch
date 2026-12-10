@@ -1,0 +1,238 @@
+--- a/adt_th_api/controllers/api_billing.py
++++ b/adt_th_api/controllers/api_billing.py
+@@ -9,7 +9,7 @@
+ from markupsafe import Markup
+
+ from odoo import _, fields, http
+-from odoo.exceptions import UserError
++from odoo.exceptions import AccessError, UserError
+ from odoo.http import request
+
+ from .api_base import AdtApiBaseController
+@@ -275,7 +275,74 @@
+                 return None
+         return target.with_company(target.company_id).with_context(allowed_company_ids=target.company_id.ids)
+
++    def _intake_staff_user(self):
++        client, failure = self._auth_api()
++        if failure or self._require_scope(client, 'excel'):
++            return None
++        user = self._auth_bearer_user()
++        if not user or user.share or not user.active or not user.has_group('account.group_account_manager'):
++            return None
++        return user
++
++    def _intake_staff_target(self, lock=False):
++        user = self._intake_staff_user()
++        match = re.fullmatch(r'workspace:([1-9][0-9]{0,8})',
++                             request.httprequest.headers.get('X-Intake-Job', ''))
++        if not user or not match:
++            return None
++        workspace = request.env['company.drive.workspace'].sudo().browse(int(match.group(1))).exists()
++        if not workspace or not workspace.company_id.active or workspace.company_id not in user.company_ids:
++            return None
++        company = workspace.company_id
++        target = workspace.with_user(user).with_context(allowed_company_ids=company.ids)
++        try:
++            target._check_user(accounting=True)
++        except AccessError:
++            return None
++        if lock:
++            target._intake_lock()
++            if target.company_id != company or not company.active:
++                return None
++        return target.sudo()
++
++    @http.route(INTAKE_API + '/workspaces', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
++    def intake_workspaces(self):
++        if request.httprequest.headers.get('X-Intake-Mode') != 'staff':
++            return self._intake_denied()
++        user = self._intake_staff_user()
++        if not user:
++            return self._intake_denied()
++        companies = user.company_ids.filtered('active').sorted('name')
++        if request.httprequest.method == 'GET':
++            return self._intake_response({
++                'companies': [{'id': company.id, 'name': company.name} for company in companies],
++                'period': fields.Date.context_today(user.with_context(tz='Asia/Bangkok')).strftime('%Y-%m'),
++            })
++        if request.httprequest.headers.get('X-Intake-Request') != 'workspace':
++            return self._intake_denied()
++        data = request.httprequest.get_json(silent=True)
++        if (not isinstance(data, dict) or type(data.get('company_id')) is not int
++                or not isinstance(data.get('period'), str)
++                or not PERIOD_PATTERN.fullmatch(data['period'])):
++            return self._intake_error(_('กรุณาเลือกบริษัทและงวดบัญชี'), 400)
++        company = companies.filtered(lambda item: item.id == data['company_id'])
++        if not company:
++            return self._intake_denied()
++        workspaces = request.env['company.drive.workspace'].with_user(user).with_context(
++            allowed_company_ids=company.ids,
++        )
++        try:
++            workspace = workspaces._for_company_period(company, data['period'])
++            workspace._check_user(accounting=True)
++            return self._intake_response({'id': workspace.id})
++        except AccessError:
++            return self._intake_denied()
++        except UserError as error:
++            return self._intake_error(str(error), 409)
++
+     def _intake_session_target(self, lock=False):
++        if request.httprequest.headers.get('X-Intake-Mode') == 'staff':
++            return self._intake_staff_target(lock=lock)
+         target = self._intake_target(request.httprequest.cookies.get(INTAKE_COOKIE), lock=lock)
+         if target and request.httprequest.headers.get('X-Intake-Job') == str(target._intake_id()):
+             return target
+@@ -482,7 +549,7 @@
+
+     @http.route(INTAKE_API + '/accounting', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
+     def intake_accounting(self):
+-        from odoo.exceptions import AccessError
++        staff = request.httprequest.headers.get('X-Intake-Mode') == 'staff'
+
+         write = request.httprequest.method == 'POST'
+         if write and request.httprequest.headers.get('X-Intake-Request') != 'accounting':
+@@ -492,13 +559,18 @@
+             return self._intake_denied()
+         try:
+             if not write:
+-                return self._intake_response(target._intake_accounting_setup())
++                return self._intake_response(target._intake_accounting_setup(editable=staff))
+             data = request.httprequest.get_json(silent=True)
+             if not isinstance(data, dict):
+                 return self._intake_error(_('รูปแบบคำขอไม่ถูกต้อง'), 400)
+             with request.env.cr.savepoint():
+-                setup = target._intake_sheet_setup(data.get('operation'), data.get('revision'))
+-            return self._intake_response(setup)
++                if data.get('operation') == 'save':
++                    if not staff:
++                        return self._intake_denied()
++                    target._intake_save_defaults(data.get('revision'), data.get('defaults'))
++                else:
++                    target._intake_sheet_setup(data.get('operation'), data.get('revision'))
++            return self._intake_response(target._intake_accounting_setup(editable=staff))
+         except AccessError:
+             return self._intake_denied()
+         except UserError as error:
+--- a/adt_company_drive_accounting/models/workspace.py
++++ b/adt_company_drive_accounting/models/workspace.py
+@@ -361,7 +361,15 @@
+     def _intake_has_sheet(self):
+         return bool(self._period_batches().filtered(lambda batch: batch.sheet_id and not batch.purged_at))
+
+-    def _intake_accounting_setup(self):
++    def _intake_staged_sources_key(self):
++        return self._intake_parameter_key() + '.staged_sources'
++
++    def _intake_staged_sources(self):
++        return json.loads(self.env['ir.config_parameter'].sudo().get_param(
++            self._intake_staged_sources_key(), '[]',
++        ))
++
++    def _intake_accounting_setup(self, editable=False):
+         self.ensure_one()
+         self._check_user(accounting=True)
+         company = self.company_id.with_company(self.company_id)
+@@ -376,6 +384,11 @@
+             for field in ('journal', 'debit', 'credit'):
+                 selected = option[field].filtered(lambda record: record.id == option['selected'].get(field))[:1]
+                 row[field] = selected.display_name or ''
++                if editable:
++                    row[field + '_id'] = selected.id or False
++                    row[field + '_options'] = [
++                        {'id': record.id, 'label': record.display_name} for record in option[field]
++                    ]
+                 binding.append(selected.id or False)
+             rows.append(row)
+             bindings.append(binding)
+@@ -392,15 +405,34 @@
+         billing = '/my/chonlatee-billing?company_id=%s&billing_month=%s#billing-documents' % (company.id, self.period)
+         partner = company.chonlatee_execution_partner_id or company.partner_id
+         return {
+-            'rows': rows, 'issues': issues, 'chart_ready': chart_ready,
++            'rows': rows, 'issues': issues, 'chart_ready': chart_ready, 'editable': editable,
+             'approved': approved, 'confirmed': confirmed, 'revision': signature,
+             'sheet_exists': self._intake_has_sheet(),
++            'drive_ready': bool(self.upload_root and self.preparation_state == 'ready'),
++            'drive_state': self.preparation_state,
++            'staged_upload_count': 0 if self._intake_has_sheet() else len(self._intake_staged_sources()),
+             'sheet_pending': bool(self.batch_ids.filtered(lambda batch: batch.state in ACTIVE)),
+             'can_confirm': approved and not issues and self._intake_open(),
+             'billing_url': origin + billing,
+             'standard_url': origin + '/web#model=res.company&id=%s&view_type=form&cids=%s' % (company.id, company.id),
+             'tb_url': origin + '/web#model=res.partner&id=%s&view_type=form&cids=%s' % (partner.id, (partner.company_id or company).id),
+         }
++
++    def _intake_save_defaults(self, revision, defaults):
++        self._check_user(accounting=True)
++        current = self._intake_accounting_setup()
++        if revision != current['revision']:
++            raise UserError(_('ขาบัญชีมีการเปลี่ยนแปลง กรุณาโหลดข้อมูลล่าสุดก่อนบันทึก'))
++        keys = {'%s_%s' % (row['category'], field)
++                for row in current['rows'] for field in ('journal', 'debit', 'credit')}
++        if (not isinstance(defaults, dict) or defaults.keys() != keys
++                or any(type(value) is not int or not 0 <= value < 10**9 for value in defaults.values())):
++            raise UserError(_('รูปแบบขาบัญชีไม่ถูกต้อง'))
++        self._save_portal_account_defaults(defaults)
++        if self._intake_accounting_setup()['revision'] != revision:
++            self.env['ir.config_parameter'].sudo().set_param(
++                self._intake_parameter_key() + '.accounting_confirmed', False,
++            )
+
+     def _intake_sheet_setup(self, operation, revision):
+         setup = self._intake_accounting_setup()
+@@ -420,18 +452,20 @@
+
+     def _intake_snapshot(self):
+         documents = self.batch_ids.document_ids
++        has_sheet = self._intake_has_sheet()
++        staged = len(self._intake_staged_sources()) if not has_sheet else 0
+         labels = dict(self._fields['state']._description_selection(self.env))
+         return {
+             'id': self._intake_id(), 'name': self.display_name,
+             'company': self.company_id.name, 'company_id': self.company_id.id,
+-            'period': self.period, 'can_upload': self._intake_open() and self._intake_has_sheet(),
++            'period': self.period, 'can_upload': self._intake_open(),
+             'supports_accounting_setup': hasattr(self, '_portal_account_options'),
+-            'sheet_exists': self._intake_has_sheet(),
++            'sheet_exists': has_sheet,
+             'status': _('ส่งงานให้ Billing แล้ว') if self._intake_submitted_at() else labels.get(self.state, self.state),
+             'supports_review': True,
+             'submitted_at': self._intake_submitted_at() or False,
+             'can_submit': self._intake_open() and self._intake_can_submit(),
+-            'total': len(documents), 'stored': len(documents),
++            'total': len(documents) + staged, 'stored': len(documents) + staged,
+             'ocr_done': len(documents.filtered(lambda doc: doc.state in ('review', 'ready', 'done'))),
+             'sheet_synced': len(documents.filtered(
+                 lambda doc: doc.inventory_done and doc.batch_id.sheet_sync_at and not doc.batch_id.sheet_sync_error
+@@ -440,8 +474,7 @@
+         }
+
+     def _intake_upload(self, category, upload):
+-        if not self._intake_has_sheet():
+-            raise UserError(_('กรุณายืนยันการตั้งค่าขาบัญชีและรอให้ Google Sheet พร้อมก่อนอัปโหลด'))
++        has_sheet = self._intake_has_sheet()
+         if self.batch_ids.filtered(lambda batch: batch.state in ACTIVE):
+             raise UserError(_('กำลังซิงค์เอกสาร กรุณารอให้รอบนี้เสร็จก่อนอัปโหลดเพิ่ม'))
+         max_size = int(self.env['ir.config_parameter'].sudo().get_param(
+@@ -471,9 +504,17 @@
+             )
+             if self.batch_ids.document_ids.filtered(lambda doc: doc.file_id == existing[0]['id']):
+                 return
++            file_id = existing[0]['id']
+         else:
+-            google.upload_file_to_drive_service(service, payload, filename, folder, mimetype=mime)
+-        self._queue_sync()
++            file_id = google.upload_file_to_drive_service(service, payload, filename, folder, mimetype=mime)
++        if has_sheet:
++            self._queue_sync()
++        else:
++            staged = set(self._intake_staged_sources())
++            staged.add(file_id)
++            self.env['ir.config_parameter'].sudo().set_param(
++                self._intake_staged_sources_key(), json.dumps(sorted(staged)),
++            )
+
+     def _queue_sync(self):
+         self.ensure_one()

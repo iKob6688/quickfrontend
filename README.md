@@ -3,7 +3,21 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.5`
+**Current frontend version:** `0.1.6`
+
+### Version 0.1.6
+
+- Accounting managers can open or prepare a Billing workspace from Excel Import
+  by choosing an active Odoo company they are assigned to and an accounting month.
+  External job links stay scoped to the company and month for which they were issued.
+- Journal, debit and credit choices save through Billing’s account-defaults
+  validator and apply to new sync batches. Changing the choices invalidates
+  the previous confirmation.
+- Workspace preparation queues the existing Drive workflow. Uploads can be
+  staged in Drive before creating the Sheet, or users can confirm the accounts
+  and create an empty Sheet. Billing queues OCR after Sheet creation.
+- Apply `odoo-addons/patches/billing-workspaces-0.1.6.patch` on top of the
+  deployed 0.1.5 Odoo modules before publishing the frontend.
 
 ### Version 0.1.5
 
