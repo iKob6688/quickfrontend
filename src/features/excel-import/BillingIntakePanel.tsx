@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 
@@ -38,8 +39,10 @@ async function intake(path: string, options?: RequestInit): Promise<Job> {
   return result
 }
 
-export function BillingIntakePage() {
-  const token = useRef(window.location.hash.slice(1))
+export function BillingIntakePanel() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const token = useRef(location.hash.slice(1))
   const jobId = useRef(window.sessionStorage.getItem('billing-intake-job') ?? '')
   const queryClient = useQueryClient()
   const [queryKey] = useState(() => ['billing-intake', crypto.randomUUID()])
@@ -62,7 +65,7 @@ export function BillingIntakePage() {
       jobId.current = String(job.id)
       window.sessionStorage.setItem('billing-intake-job', jobId.current)
       token.current = ''
-      window.history.replaceState(window.history.state, '', window.location.pathname)
+      await navigate('/excel-import', { replace: true, state: { billingIntake: true } })
       return job
     },
     retry: false,
@@ -102,8 +105,7 @@ export function BillingIntakePage() {
   const accessLost = jobQuery.error instanceof IntakeError && jobQuery.error.status === 401
 
   return (
-    <main className="mx-auto grid max-w-3xl gap-4 px-4 py-8">
-      <h1 className="text-2xl font-semibold">ส่งเอกสารบัญชีรายเดือน</h1>
+    <div className="grid gap-4">
       {jobQuery.isPending && <p role="status">กำลังโหลดข้อมูลงาน…</p>}
       {jobQuery.error && (
         <div role="alert">
@@ -159,6 +161,6 @@ export function BillingIntakePage() {
           </Card>
         </>
       )}
-    </main>
+    </div>
   )
 }

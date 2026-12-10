@@ -3,19 +3,25 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.2`
+**Current frontend version:** `0.1.3`
+
+### Version 0.1.3
+
+- The existing `/excel-import` page handles both normal Excel imports and
+  job-scoped customer uploads. A Billing link opens the job and progress on
+  that path. Previously issued `/excel-import/job` links redirect there.
 
 ### Version 0.1.2
 
 - Billing managers can issue or revoke a seven-day job link and send it via LINE.
-  The customer opens `/excel-import/job` from that link to see the job, company,
+  The customer opens `/excel-import` from that link to see the job, company,
   and period and upload purchase, sale, or expense documents as PDF, JPG, or PNG.
 - The customer page and Odoo AI Office use the same Billing job and document
   records for Drive storage, OCR, Sheet sync, and failure counts.
 - Deploy the Odoo add-on in `odoo-addons/erpth_billing_intake` to the iacc API
   database before publishing the frontend. The add-on depends on Chonlatee Billing
   and Chonlatee Visual AI Office. Route `/api/th/v1/billing-intake/*` to Odoo and
-  serve the React app for `/excel-import/job`. On the `chonlatee` SSH host, iacc
+  serve the React app for `/excel-import`. On the `chonlatee` SSH host, iacc
   serves `/opt/react/quickfrontend/dist` and proxies regular API calls to
   `odoo18` on port 8069. The intake API uses the loopback-only
   `odoo18-iacc-intake` service on port 8073 with database filter `^q01$`,

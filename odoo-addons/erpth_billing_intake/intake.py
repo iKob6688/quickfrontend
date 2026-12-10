@@ -68,7 +68,7 @@ class BillingWork(models.Model):
             'type': 'ir.actions.client', 'tag': 'display_notification',
             'params': {
                 'title': _('Copy the intake link to LINE'),
-                'message': 'https://iacc.erpth.net/excel-import/job#' + token,
+                'message': 'https://iacc.erpth.net/excel-import#' + token,
                 'sticky': True,
             },
         }

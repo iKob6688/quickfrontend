@@ -1,9 +1,9 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuthStore } from '@/features/auth/store'
-import { useEffect } from 'react'
+import { useEffect, type PropsWithChildren } from 'react'
 import { Spinner } from 'react-bootstrap'
 
-export function ProtectedRoute() {
+export function ProtectedRoute({ children }: PropsWithChildren) {
   const location = useLocation()
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const isLoading = useAuthStore((s) => s.isLoading)
@@ -38,6 +38,6 @@ export function ProtectedRoute() {
     )
   }
 
-  return <Outlet />
+  return children ?? <Outlet />
 }
 

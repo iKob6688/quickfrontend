@@ -53,8 +53,7 @@ import { OfficialThaiReportsPage } from '@/features/accounting/OfficialThaiRepor
 import { EtaxDashboardPage } from '@/features/etax/EtaxDashboardPage'
 import { EtaxSettingsPage } from '@/features/etax/EtaxSettingsPage'
 import { BackendConnectionPage } from '@/features/backend-connection/BackendConnectionPage'
-import { BillingIntakePage } from '@/features/excel-import/BillingIntakePage'
-import { ExcelImportPage } from '@/features/excel-import/ExcelImportPage'
+import { ExcelImportAccess, ExcelImportPage, LegacyExcelIntakeLink } from '@/features/excel-import/ExcelImportPage'
 import { AgentDashboardPage } from '@/features/agent/AgentDashboardPage'
 import { AgentOCRUploadPage } from '@/features/agent/AgentOCRUploadPage'
 import { AgentExpenseAutoPostPage } from '@/features/agent/AgentExpenseAutoPostPage'
@@ -81,7 +80,10 @@ import { SettingsPage as ReportsSettingsPage } from '@/app/features/settings/Set
 function AppRoutes() {
   return (
     <Routes>
-      <Route path="/excel-import/job" element={<BillingIntakePage />} />
+      <Route element={<ExcelImportAccess />}>
+        <Route path="/excel-import" element={<ExcelImportPage />} />
+      </Route>
+      <Route path="/excel-import/job" element={<LegacyExcelIntakeLink />} />
       <Route path="/login" element={<LoginPage />} />
       {/* TODO: /line-entry for LIFF auto-login */}
 
@@ -167,7 +169,6 @@ function AppRoutes() {
             path="/backend-connection"
             element={<BackendConnectionPage />}
           />
-          <Route path="/excel-import" element={<ExcelImportPage />} />
           <Route path="/agent" element={<AgentDashboardPage />} />
           <Route path="/agent/ocr" element={<AgentOCRUploadPage />} />
           <Route path="/agent/expense" element={<AgentExpenseAutoPostPage />} />
