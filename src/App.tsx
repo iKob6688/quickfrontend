@@ -53,6 +53,7 @@ import { OfficialThaiReportsPage } from '@/features/accounting/OfficialThaiRepor
 import { EtaxDashboardPage } from '@/features/etax/EtaxDashboardPage'
 import { EtaxSettingsPage } from '@/features/etax/EtaxSettingsPage'
 import { BackendConnectionPage } from '@/features/backend-connection/BackendConnectionPage'
+import { BillingIntakePage } from '@/features/excel-import/BillingIntakePage'
 import { ExcelImportPage } from '@/features/excel-import/ExcelImportPage'
 import { AgentDashboardPage } from '@/features/agent/AgentDashboardPage'
 import { AgentOCRUploadPage } from '@/features/agent/AgentOCRUploadPage'
@@ -80,6 +81,7 @@ import { SettingsPage as ReportsSettingsPage } from '@/app/features/settings/Set
 function AppRoutes() {
   return (
     <Routes>
+      <Route path="/excel-import/job" element={<BillingIntakePage />} />
       <Route path="/login" element={<LoginPage />} />
       {/* TODO: /line-entry for LIFF auto-login */}
 

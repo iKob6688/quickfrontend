@@ -1,0 +1,16 @@
+<odoo>
+    <record id="billing_work_form_intake_link" model="ir.ui.view">
+        <field name="name">adt.chonlatee.billing.work.form.intake.link</field>
+        <field name="model">adt.chonlatee.billing.work</field>
+        <field name="inherit_id" ref="adt_quick_acc_internal_info.view_chonlatee_billing_work_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_issue_intake_link" type="object" string="ออกลิงก์รับเอกสาร"
+                        groups="adt_quick_acc_internal_info.group_chonlatee_billing_manager"/>
+                <button name="action_revoke_intake_link" type="object" string="ยกเลิกลิงก์รับเอกสาร"
+                        groups="adt_quick_acc_internal_info.group_chonlatee_billing_manager"
+                        confirm="ยกเลิกสิทธิ์ของลิงก์รับเอกสารปัจจุบัน?"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
