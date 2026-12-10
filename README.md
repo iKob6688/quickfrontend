@@ -3,7 +3,22 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.4`
+**Current frontend version:** `0.1.5`
+
+### Version 0.1.5
+
+- Excel Import shows the company, period, and processing status prominently.
+  Document selection and review detail sit side by side on desktop and stack on mobile.
+- The job page shows Billing's Journal, Debit and Credit selections. Before opening
+  a new Sheet-backed intake, Odoo accounting approval and confirmation of the current
+  selections are required. The existing Billing queue creates the Sheet. Existing
+  monthly Sheets continue through the same upload, OCR, review, and Submit workflow.
+- For companies without a COA, the page links to the existing authenticated Odoo
+  setup screens for TB and the Chonlatee standard. The intake link itself does
+  not grant permission to import a chart or approve company accounting.
+- Before publishing the frontend, apply
+  `odoo-addons/patches/billing-accounting-setup-0.1.5.patch` in the deployed
+  Odoo add-on repository and restart the Odoo web and intake services.
 
 ### Version 0.1.4
 

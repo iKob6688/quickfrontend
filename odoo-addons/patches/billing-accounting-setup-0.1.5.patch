@@ -1,0 +1,118 @@
+--- a/adt_th_api/controllers/api_billing.py
++++ b/adt_th_api/controllers/api_billing.py
+@@ -479,3 +479,27 @@
+         except UserError as error:
+             return self._intake_error(str(error), 409)
+         return self._intake_response(target._intake_snapshot())
++
++    @http.route(INTAKE_API + '/accounting', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
++    def intake_accounting(self):
++        from odoo.exceptions import AccessError
++
++        write = request.httprequest.method == 'POST'
++        if write and request.httprequest.headers.get('X-Intake-Request') != 'accounting':
++            return self._intake_denied()
++        target = self._intake_session_target(lock=write)
++        if not target or target._name != 'company.drive.workspace' or not hasattr(target, '_portal_account_options'):
++            return self._intake_denied()
++        try:
++            if not write:
++                return self._intake_response(target._intake_accounting_setup())
++            data = request.httprequest.get_json(silent=True)
++            if not isinstance(data, dict):
++                return self._intake_error(_('รูปแบบคำขอไม่ถูกต้อง'), 400)
++            with request.env.cr.savepoint():
++                setup = target._intake_sheet_setup(data.get('operation'), data.get('revision'))
++            return self._intake_response(setup)
++        except AccessError:
++            return self._intake_denied()
++        except UserError as error:
++            return self._intake_error(str(error), 409)
+--- a/adt_company_drive_accounting/models/workspace.py
++++ b/adt_company_drive_accounting/models/workspace.py
+@@ -358,13 +358,75 @@
+         )
+         self.invalidate_recordset(['status_text'])
+ 
++    def _intake_has_sheet(self):
++        return bool(self._period_batches().filtered(lambda batch: batch.sheet_id and not batch.purged_at))
++
++    def _intake_accounting_setup(self):
++        self.ensure_one()
++        self._check_user(accounting=True)
++        company = self.company_id.with_company(self.company_id)
++        issues = company._drive_setup_issues()
++        chart_ready = bool(self.env['account.account'].search_count([
++            ('company_ids', 'in', company.ids), ('deprecated', '=', False),
++        ], limit=1))
++        rows, bindings = [], []
++        for option in self._portal_account_options():
++            row = {'category': option['category'], 'label': option['label']}
++            binding = [option['category']]
++            for field in ('journal', 'debit', 'credit'):
++                selected = option[field].filtered(lambda record: record.id == option['selected'].get(field))[:1]
++                row[field] = selected.display_name or ''
++                binding.append(selected.id or False)
++            rows.append(row)
++            bindings.append(binding)
++        approved = bool(company.drive_accounting_approved and not issues)
++        if not all(all(binding[1:]) for binding in bindings):
++            issues.append(_('ระบุ Journal เดบิต และเครดิตของแต่ละประเภทใน Billing'))
++        signature = hashlib.sha256(json.dumps([
++            company.id, self.period, str(company.drive_accounting_approved_at), bindings,
++        ]).encode()).hexdigest()
++        confirmed = self.env['ir.config_parameter'].sudo().get_param(
++            self._intake_parameter_key() + '.accounting_confirmed',
++        ) == signature
++        origin = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '').rstrip('/')
++        billing = '/my/chonlatee-billing?company_id=%s&billing_month=%s#billing-documents' % (company.id, self.period)
++        partner = company.chonlatee_execution_partner_id or company.partner_id
++        return {
++            'rows': rows, 'issues': issues, 'chart_ready': chart_ready,
++            'approved': approved, 'confirmed': confirmed, 'revision': signature,
++            'sheet_exists': self._intake_has_sheet(),
++            'sheet_pending': bool(self.batch_ids.filtered(lambda batch: batch.state in ACTIVE)),
++            'can_confirm': approved and not issues and self._intake_open(),
++            'billing_url': origin + billing,
++            'standard_url': origin + '/web#model=res.company&id=%s&view_type=form&cids=%s' % (company.id, company.id),
++            'tb_url': origin + '/web#model=res.partner&id=%s&view_type=form&cids=%s' % (partner.id, (partner.company_id or company).id),
++        }
++
++    def _intake_sheet_setup(self, operation, revision):
++        setup = self._intake_accounting_setup()
++        if setup['sheet_exists']:
++            return setup
++        if not setup['can_confirm'] or revision != setup['revision']:
++            raise UserError(_('การตั้งค่าบัญชียังไม่พร้อมหรือมีการเปลี่ยนแปลง กรุณาตรวจข้อมูลใหม่'))
++        if operation == 'confirm':
++            self.env['ir.config_parameter'].sudo().set_param(
++                self._intake_parameter_key() + '.accounting_confirmed', revision,
++            )
++        elif operation == 'create' and setup['confirmed']:
++            self._queue_sync()
++        else:
++            raise UserError(_('กรุณายืนยันการตั้งค่าขาบัญชีก่อนสร้าง Google Sheet'))
++        return self._intake_accounting_setup()
++
+     def _intake_snapshot(self):
+         documents = self.batch_ids.document_ids
+         labels = dict(self._fields['state']._description_selection(self.env))
+         return {
+             'id': self._intake_id(), 'name': self.display_name,
+             'company': self.company_id.name, 'company_id': self.company_id.id,
+-            'period': self.period, 'can_upload': self._intake_open(),
++            'period': self.period, 'can_upload': self._intake_open() and self._intake_has_sheet(),
++            'supports_accounting_setup': hasattr(self, '_portal_account_options'),
++            'sheet_exists': self._intake_has_sheet(),
+             'status': _('ส่งงานให้ Billing แล้ว') if self._intake_submitted_at() else labels.get(self.state, self.state),
+             'supports_review': True,
+             'submitted_at': self._intake_submitted_at() or False,
+@@ -378,6 +440,8 @@
+         }
+ 
+     def _intake_upload(self, category, upload):
++        if not self._intake_has_sheet():
++            raise UserError(_('กรุณายืนยันการตั้งค่าขาบัญชีและรอให้ Google Sheet พร้อมก่อนอัปโหลด'))
+         if self.batch_ids.filtered(lambda batch: batch.state in ACTIVE):
+             raise UserError(_('กำลังซิงค์เอกสาร กรุณารอให้รอบนี้เสร็จก่อนอัปโหลดเพิ่ม'))
+         max_size = int(self.env['ir.config_parameter'].sudo().get_param(

@@ -3,12 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { PageHeader } from '@/components/ui/PageHeader'
-import { PageContainer } from '@/components/layout/PageContainer'
 import { AppLogo } from '@/components/icons/AppLogo'
-import { ExcelIcon } from '@/components/icons/ExcelIcon'
 import { ExcelFileDropzone } from './ExcelFileDropzone'
 import { BillingReviewCard } from './BillingReviewCard'
+import { BillingAccountingCard } from './BillingAccountingCard'
+import './billing-intake.css'
 
 type Job = {
   id: number | string
@@ -23,6 +22,8 @@ type Job = {
   sheet_synced: number
   failed: number
   supports_review?: boolean
+  supports_accounting_setup?: boolean
+  sheet_exists?: boolean
   can_submit?: boolean
   submitted_at?: string | false
 }
@@ -123,96 +124,105 @@ export function BillingIntakePanel() {
   const job = jobQuery.data
   const accessLost = jobQuery.error instanceof IntakeError && jobQuery.error.status === 401
 
+  const submitted = Boolean(job?.submitted_at)
+  const metrics = job ? [
+    { label: 'เอกสารทั้งหมด', value: job.total, icon: 'bi-files' },
+    { label: 'เก็บไฟล์แล้ว', value: job.stored, total: job.total, icon: 'bi-cloud-check' },
+    { label: 'OCR เสร็จแล้ว', value: job.ocr_done, total: job.total, icon: 'bi-file-earmark-text' },
+    { label: 'ซิงก์ชีตแล้ว', value: job.sheet_synced, total: job.total, icon: 'bi-table' },
+  ] : []
+
   return (
-    <div className="min-h-screen">
-      <header className="sticky-top qf-shell-header">
-        <div className="container-fluid qf-header__inner flex items-center gap-3 px-4 py-3">
+    <div className="billing-intake">
+      <header className="biq-brand">
+        <div className="biq-frame biq-brand-inner">
           <AppLogo size="sm" tone="light" />
-          {job && !accessLost && <span className="truncate font-semibold">{job.company}</span>}
+          <span>Excel Import</span>
         </div>
       </header>
-      <PageContainer fluid>
-        <PageHeader
-          title="นำเข้าข้อมูลจาก Excel"
-          subtitle="อัปโหลดและตรวจเอกสารบัญชีประจำงวด"
-          breadcrumb="Tools · Excel Import"
-        />
-        <div className="grid gap-4">
-      {jobQuery.isPending && <p role="status">กำลังโหลดข้อมูลงาน…</p>}
-      {jobQuery.error && (
-        <div role="alert">
-          <p>{jobQuery.error.message}</p>
-          {!accessLost && <Button onClick={() => void jobQuery.refetch()}>ลองใหม่</Button>}
-        </div>
-      )}
-      {job && !accessLost && (
-        <>
-          <Card>
-            <h2 className="text-lg font-semibold">{job.name}</h2>
-            <p>{job.company} · งวด {job.period}</p>
-            <p>สถานะงาน {job.status}</p>
-            <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div><dt>เอกสารทั้งหมด</dt><dd>{job.total}</dd></div>
-              <div><dt>เก็บไฟล์แล้ว</dt><dd>{job.stored} / {job.total}</dd></div>
-              <div><dt>OCR เสร็จแล้ว</dt><dd>{job.ocr_done} / {job.total}</dd></div>
-              <div><dt>ซิงก์ชีตแล้ว</dt><dd>{job.sheet_synced} / {job.total}</dd></div>
-            </dl>
-            {job.failed > 0 && <p className="mt-2">พบ {job.failed} ไฟล์ที่ประมวลผลไม่สำเร็จ</p>}
-          </Card>
-          <Card header={
-            <div className="flex items-center gap-2">
-              <ExcelIcon size={20} />
-              <div>
-                <h2 className="mb-0 text-sm font-medium">อัปโหลดเอกสาร</h2>
-                <p className="mb-0 text-xs">PDF, JPG หรือ PNG</p>
+      <main className="biq-frame biq-main">
+        {jobQuery.isPending && <p className="biq-notice" role="status">กำลังโหลดข้อมูลงาน…</p>}
+        {jobQuery.error && (
+          <div className="biq-notice biq-error" role="alert">
+            <p>{jobQuery.error.message}</p>
+            {!accessLost && <Button onClick={() => void jobQuery.refetch()}>ลองใหม่</Button>}
+          </div>
+        )}
+        {job && !accessLost && (
+          <>
+            <section className="biq-summary" aria-labelledby="billing-title">
+              <div className="biq-summary-top">
+                <div>
+                  <h1 id="billing-title">{job.company}</h1>
+                  <p>เอกสารบัญชีประจำงวด <strong>{job.period}</strong></p>
+                </div>
+                <span className={`biq-pill ${submitted ? 'biq-pill-done' : 'biq-pill-blue'}`}
+                  role={submitted ? 'status' : undefined}>
+                  <i className={submitted ? 'bi bi-check-circle-fill' : 'bi bi-clock'} aria-hidden="true" />
+                  {submitted ? 'ส่งงานให้ Billing แล้ว' : job.status}
+                </span>
               </div>
-            </div>
-          }>
-            {job.can_upload ? (
-              <form className="mt-3 grid gap-3" onSubmit={submit}>
-                <label className="grid gap-1">
-                  ประเภทเอกสาร
-                  <select className="form-select" value={category} disabled={upload.isPending}
-                    onChange={(event) => setCategory(event.target.value)} required>
-                    <option value="">เลือกประเภทเอกสาร</option>
-                    <option value="purchase">ซื้อ</option>
-                    <option value="sale">ขาย</option>
-                    <option value="expense">ค่าใช้จ่าย</option>
-                  </select>
-                </label>
-                <ExcelFileDropzone accept=".pdf,.jpg,.jpeg,.png" help="PDF, JPG หรือ PNG"
-                  label="เลือกไฟล์เอกสาร" inputRef={fileInput} disabled={upload.isPending}
-                  onSelect={(selected) => { setFile(selected); upload.reset() }} />
-                {file && <p className="mb-0 text-sm">{file.name}</p>}
-                <Button type="submit" disabled={!category || !file || !!jobQuery.error}
-                  isLoading={upload.isPending}>
-                  อัปโหลดเอกสาร
-                </Button>
-                {upload.error && <p role="alert">{upload.error.message}</p>}
-                {upload.isSuccess && <p role="status">รับไฟล์แล้ว ติดตามการประมวลผลได้จากความคืบหน้าด้านบน</p>}
-              </form>
-            ) : <p>งานนี้ปิดรับเอกสารแล้ว</p>}
-          </Card>
-          {job.supports_review && (
-            <>
-              <BillingReviewCard jobId={String(job.id)} editable={!job.submitted_at}
+              <dl className="biq-metrics">
+                {metrics.map(({ label, value, total, icon }) => (
+                  <div className="biq-metric" key={label}>
+                    <dt><i className={`bi ${icon}`} aria-hidden="true" />{label}</dt>
+                    <dd>{value}{total !== undefined && <span> / {total}</span>}</dd>
+                  </div>
+                ))}
+              </dl>
+              {job.failed > 0 && <p className="biq-notice biq-error">พบ {job.failed} ไฟล์ที่ประมวลผลไม่สำเร็จ</p>}
+            </section>
+
+            {job.supports_accounting_setup && (
+              <BillingAccountingCard jobId={String(job.id)}
                 onChange={() => queryClient.invalidateQueries({ queryKey })} />
-              <Card>
-                {!job.can_submit && !job.submitted_at && (
-                  <p>ตรวจรายการให้ครบและรอให้ Billing อ่านผลจากชีตก่อนส่งงาน</p>
-                )}
-                {job.submitted_at ? <p role="status">ส่งงานให้ Billing แล้ว</p> : (
-                  <Button disabled={!job.can_submit} isLoading={handoff.isPending}
-                    onClick={() => handoff.mutate()}>ส่งงานให้ Billing</Button>
-                )}
-                {handoff.error && <p role="alert">{handoff.error.message}</p>}
+            )}
+            {!submitted && (!job.supports_accounting_setup || job.sheet_exists) && (
+              <Card className="biq-card" header={<h2>อัปโหลดเอกสาร</h2>}>
+                {job.can_upload ? (
+                  <form className="biq-upload" onSubmit={submit}>
+                    <label>
+                      ประเภทเอกสาร
+                      <select className="form-select" value={category} disabled={upload.isPending}
+                        onChange={(event) => setCategory(event.target.value)} required>
+                        <option value="">เลือกประเภทเอกสาร</option>
+                        <option value="purchase">ซื้อ</option>
+                        <option value="sale">ขาย</option>
+                        <option value="expense">ค่าใช้จ่าย</option>
+                      </select>
+                    </label>
+                    <ExcelFileDropzone accept=".pdf,.jpg,.jpeg,.png" help="PDF, JPG หรือ PNG"
+                      label="เลือกไฟล์เอกสาร" inputRef={fileInput} disabled={upload.isPending}
+                      onSelect={(selected) => { setFile(selected); upload.reset() }} />
+                    <div className="biq-upload-actions">
+                      {file && <p className="biq-filename"><i className="bi bi-paperclip" aria-hidden="true" /> {file.name}</p>}
+                      <Button type="submit" disabled={!category || !file || !!jobQuery.error}
+                        isLoading={upload.isPending}>อัปโหลดเอกสาร</Button>
+                    </div>
+                    {upload.error && <p className="biq-notice biq-error" role="alert">{upload.error.message}</p>}
+                    {upload.isSuccess && <p className="biq-notice" role="status">รับไฟล์แล้ว ติดตามผล OCR ได้จากความคืบหน้าด้านบน</p>}
+                  </form>
+                ) : <p>งานนี้ปิดรับเอกสารแล้ว</p>}
               </Card>
-            </>
-          )}
-        </>
-      )}
-        </div>
-      </PageContainer>
+            )}
+
+            {job.supports_review && (!job.supports_accounting_setup || job.sheet_exists) && (
+              <>
+                <BillingReviewCard jobId={String(job.id)} editable={!submitted}
+                  onChange={() => queryClient.invalidateQueries({ queryKey })} />
+                {!submitted && (
+                  <section className="biq-handoff" aria-label="ส่งงานให้ Billing">
+                    <p>{job.can_submit ? 'รายการพร้อมส่งให้ Billing' : 'ตรวจรายการให้ครบและรอ Billing อ่านผลจากชีตก่อนส่งงาน'}</p>
+                    <Button disabled={!job.can_submit || !!jobQuery.error} isLoading={handoff.isPending}
+                      onClick={() => handoff.mutate()}>ส่งงานให้ Billing</Button>
+                    {handoff.error && <p className="biq-error" role="alert">{handoff.error.message}</p>}
+                  </section>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </main>
     </div>
   )
 }
