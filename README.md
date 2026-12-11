@@ -11,6 +11,11 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
   template automatically when the month has no workbook. Drive preparation
   and workbook creation use the existing Billing workers.
 - Apply `odoo-addons/patches/billing-auto-sheet.patch` after the 0.1.9 patches.
+- Apply `odoo-addons/patches/billing-master-template.patch` to enable a native
+  monthly workbook template. Set the Odoo system parameter
+  `adt_company_drive_accounting.monthly_workbook_template_id` to the master
+  spreadsheet ID in the target database. Billing copies it into the existing
+  private monthly results folder and initializes its review tabs on that copy.
 - On iacc, route `/api/th/v1/auth/` and `/api/th/v1/billing-intake/` to the
   same q01 service. Build with the current IACC client configuration.
 

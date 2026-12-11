@@ -1,0 +1,32 @@
+--- a/adt_company_drive_accounting/models/drive_accounting.py
++++ b/adt_company_drive_accounting/models/drive_accounting.py
+@@ -311,7 +311,28 @@
+             files = service.files().list(q="trashed=false and '%s' in parents and appProperties has { key='company_drive_workspace' and value='%s' }" % (google._drive_query_literal(folder), key), fields='files(id)', supportsAllDrives=True, includeItemsFromAllDrives=True).execute().get('files', [])
+             if len(files) > 1:
+                 raise UserError(_('Ambiguous output Sheet.'))
+-            file = files[0] if files else service.files().create(body={'name': ('%s / %s — รีวิวเอกสารบัญชี' % (self.company_id.name, self.period)) if self.sheet_first else ('%s %s Batch %s' % (self.company_id.name, self.period, self.id)), 'mimeType': 'application/vnd.google-apps.spreadsheet', 'parents': [folder], 'appProperties': {'company_drive_workspace': key}}, fields='id', supportsAllDrives=True).execute()
++            if files:
++                file = files[0]
++            else:
++                name = ('%s / %s — รีวิวเอกสารบัญชี' % (self.company_id.name, self.period)
++                        if self.sheet_first else '%s %s Batch %s' % (self.company_id.name, self.period, self.id))
++                metadata = {
++                    'name': name,
++                    'parents': [folder],
++                    'appProperties': {'company_drive_workspace': key},
++                }
++                template = self.env['ir.config_parameter'].sudo().get_param(
++                    'adt_company_drive_accounting.monthly_workbook_template_id',
++                ) if self.sheet_first else False
++                if template:
++                    file = service.files().copy(
++                        fileId=template, body=metadata, fields='id', supportsAllDrives=True,
++                    ).execute()
++                else:
++                    file = service.files().create(
++                        body=dict(metadata, mimeType='application/vnd.google-apps.spreadsheet'),
++                        fields='id', supportsAllDrives=True,
++                    ).execute()
+             self.write({'sheet_id': file['id'], 'sheet_url': 'https://docs.google.com/spreadsheets/d/%s/edit' % file['id']})
+         self.env['adt.chonlatee.drive.folder.registry'].assert_private_resource(service, self.sheet_id)
+         current = service.permissions().list(fileId=self.sheet_id, fields='permissions(type,emailAddress,role)', supportsAllDrives=True).execute().get('permissions', [])
