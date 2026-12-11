@@ -1,0 +1,25 @@
+--- a/adt_billing_portal_accounts/models/defaults.py
++++ b/adt_billing_portal_accounts/models/defaults.py
+@@ -27,7 +27,7 @@
+     def _portal_account_options(self):
+         self.ensure_one()
+         company = self.company_id
+-        journals = self.env['account.journal'].search([('company_id', '=', company.id)], order='code,id')
++        journals = self.env['account.journal'].with_company(company).search([('company_id', '=', company.id)], order='code,id')
+         accounts = self.env['account.account'].with_company(company).search([
+             ('company_ids', 'in', company.ids), ('deprecated', '=', False),
+         ], order='code,id')
+@@ -35,12 +35,11 @@
+         custom = self.portal_account_defaults or {}
+         for category, label in CATEGORIES.items():
+             sale = category == 'sale'
+-            primary = accounts.filtered(lambda account: account.account_type.startswith('income' if sale else 'expense'))
+             control = accounts.filtered(lambda account: account.account_type == ('asset_receivable' if sale else 'liability_payable'))
+             yield {
+                 'category': category, 'label': label,
+                 'journal': journals.filtered(lambda journal: journal.type == ('sale' if sale else 'purchase')),
+-                'debit': control if sale else primary, 'credit': primary if sale else control,
++                'debit': accounts, 'credit': accounts,
+                 'selected': custom.get(category, {
+                     'journal': defaults.get(category + '_journal_id'),
+                     'debit' if sale else 'credit': control.id if len(control) == 1 else False,

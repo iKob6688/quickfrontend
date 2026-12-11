@@ -15,6 +15,9 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
 - Apply `odoo-addons/patches/billing-sheet-account-dropdown.patch` to put
   company account choices on blank Review rows. Billing still uses category
   choices on matching OCR rows when the category has accounts.
+- Apply `odoo-addons/patches/billing-full-company-coa.patch` to list the
+  selected company's active chart on both sides of the Billing defaults form.
+  Native posting checks still apply to each document type.
 
 ### Version 0.1.10
 
