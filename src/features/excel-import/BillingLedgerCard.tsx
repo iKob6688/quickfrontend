@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { billingIntakeRequest } from './billingIntakeApi'
 
-type Ledger = { drafts: number; posted: number; revision: string }
+type Ledger = { reviewed: number; reviewTotal: number; drafts: number; posted: number; revision: string }
 type Operation = 'draft' | 'update' | 'post'
 type Result = { created?: number; posted?: number; blocked?: number; issues?: [string, string][] }
 
@@ -48,7 +48,9 @@ export function BillingLedgerCard({ jobId, company, period, onChange }: {
       {ledger.isPending && <p role="status">กำลังโหลดสถานะรายการบัญชี…</p>}
       {ledger.error && <p className="biq-notice biq-error" role="alert">{ledger.error.message}</p>}
       {!!ledger.data && (
-        <p className="biq-notice" role="status">Draft รอ Post {ledger.data.drafts} รายการ · ลงบัญชีแล้ว {ledger.data.posted} รายการ</p>
+        <p className="biq-notice" role="status">
+          ตรวจแล้ว {ledger.data.reviewed} / {ledger.data.reviewTotal} รายการ · Draft รอ Post {ledger.data.drafts} รายการ · ลงบัญชีแล้ว {ledger.data.posted} รายการ
+        </p>
       )}
       {confirmation ? (
         <div className="biq-handoff">

@@ -9,12 +9,17 @@
  from odoo.http import request
 
  from .api_base import AdtApiBaseController
-@@ -603,6 +603,63 @@
+@@ -603,6 +603,70 @@
          except UserError as error:
              return self._intake_error(str(error), 409)
 
 +    def _intake_ledger_state(self, target):
-+        moves = target._period_batches().document_ids.entry_ids.move_id
++        entries = target._period_batches().document_ids.entry_ids
++        review_entries = entries.filtered(lambda line: line.document_id.selected
++                                          and line.document_id.category in CATEGORIES
++                                          and line.detected_category not in ('payment_slip', 'bank_statement')
++                                          and not line.continuation_id and line.disposition != 'excluded')
++        moves = entries.move_id
 +        drafts = moves.filtered(lambda move: move.state == 'draft' and move.company_id == target.company_id
 +                                and move.date and move.date.strftime('%Y-%m') == target.period).sorted('id')
 +        revision = intake_digest(json.dumps(
@@ -22,6 +27,8 @@
 +            separators=(',', ':'),
 +        ))
 +        return drafts, {
++            'reviewed': len(review_entries.filtered('reviewed')),
++            'reviewTotal': len(review_entries),
 +            'drafts': len(drafts),
 +            'posted': len(moves.filtered(lambda move: move.state == 'posted' and move.company_id == target.company_id
 +                                         and move.date and move.date.strftime('%Y-%m') == target.period)),
