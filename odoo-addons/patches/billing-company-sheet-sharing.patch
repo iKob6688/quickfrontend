@@ -1,0 +1,110 @@
+--- a/adt_company_drive_accounting/models/workspace.py
++++ b/adt_company_drive_accounting/models/workspace.py
+@@ -188,6 +188,24 @@
+     def _authorized_emails(self):
+         self.ensure_one()
+         return {self.share_email} if self.share_email else set()
++
++    def _authorized_sheet_emails(self):
++        self.ensure_one()
++        approved = self._authorized_emails()
++        company = self.company_id
++        if self.env['ir.config_parameter'].sudo().get_param(
++            'adt_company_drive_accounting.company_sheet_sharing.%s' % company.id,
++        ) != 'enabled':
++            return approved
++        users = self.env['res.users'].sudo().search([
++            ('active', '=', True), ('share', '=', False), ('company_ids', 'in', [company.id]),
++        ])
++        approved.update(
++            user.email.strip().lower() for user in users
++            if user.email and user.has_group('account.group_account_manager')
++            and re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', user.email.strip())
++        )
++        return approved
+
+     def action_change_email(self):
+         self._check_user()
+@@ -260,24 +278,32 @@
+             if not any(p.get('emailAddress', '').lower() == email and p.get('role') in ('owner', 'writer') for p in current):
+                 permission = service.permissions().create(fileId=period_root, body={'type': 'user', 'role': 'writer', 'emailAddress': email}, fields='id', sendNotificationEmail=False, supportsAllDrives=True).execute()
+                 grants[permission['id']] = email
+-        batches = self.env['company.drive.batch'].sudo().search([('company_id', '=', self.company_id.id), ('period', '=', self.period)])
++        batches = self.env['company.drive.batch'].sudo().search([
++            ('company_id', '=', self.company_id.id), ('period', '=', self.period),
++        ])
+         for sheet_id in set(batches.filtered('sheet_id').mapped('sheet_id')):
+-            linked = batches.filtered(lambda batch: batch.sheet_id == sheet_id)
+-            existing = service.permissions().list(fileId=sheet_id, fields='permissions(id,type,emailAddress,role)', supportsAllDrives=True).execute().get('permissions', [])
+-            tracked = {key: value for batch in linked for key, value in (batch.managed_grants or {}).items()}
+-            removable_ids = {permission['id'] for permission in existing if permission.get('role') != 'owner'}
+-            for permission_id, email in list(tracked.items()):
+-                if email not in approved:
+-                    if permission_id in removable_ids:
+-                        service.permissions().delete(fileId=sheet_id, permissionId=permission_id, supportsAllDrives=True).execute()
+-                    tracked.pop(permission_id)
+-            for email in approved:
+-                if not any(permission.get('emailAddress', '').lower() == email and permission.get('role') in ('owner', 'writer') for permission in existing):
+-                    permission = service.permissions().create(fileId=sheet_id, body={'type': 'user', 'role': 'writer', 'emailAddress': email}, fields='id', sendNotificationEmail=False, supportsAllDrives=True).execute()
+-                    tracked[permission['id']] = email
+-            internal(linked).write({'managed_grants': tracked, 'review_emails': '\n'.join(sorted(approved))})
+-        internal(batches).write({'review_emails': '\n'.join(sorted(approved))})
++            self._sync_sheet_grants(service, sheet_id, batches.filtered(lambda batch: batch.sheet_id == sheet_id))
++        internal(batches.filtered(lambda batch: not batch.sheet_id)).write({
++            'review_emails': '\n'.join(sorted(approved)),
++        })
+         internal(self).write(dict(folders, upload_root=period_root, direct_upload_root=direct_root, line_upload_root=line_root, line_upload_folders=line_folders, results_root=results, result_folder=result_folder, managed_grants=grants, preparation_state='ready', error=False))
++
++    def _sync_sheet_grants(self, service, sheet_id, linked):
++        self.ensure_one()
++        approved = self._authorized_sheet_emails()
++        existing = service.permissions().list(fileId=sheet_id, fields='permissions(id,type,emailAddress,role)', supportsAllDrives=True).execute().get('permissions', [])
++        tracked = {key: value for batch in linked for key, value in (batch.managed_grants or {}).items()}
++        removable_ids = {permission['id'] for permission in existing if permission.get('role') != 'owner'}
++        for permission_id, email in list(tracked.items()):
++            if email not in approved:
++                if permission_id in removable_ids:
++                    service.permissions().delete(fileId=sheet_id, permissionId=permission_id, supportsAllDrives=True).execute()
++                tracked.pop(permission_id)
++        for email in approved:
++            if not any(permission.get('emailAddress', '').lower() == email and permission.get('role') in ('owner', 'writer') for permission in existing):
++                permission = service.permissions().create(fileId=sheet_id, body={'type': 'user', 'role': 'writer', 'emailAddress': email}, fields='id', sendNotificationEmail=False, supportsAllDrives=True).execute()
++                tracked[permission['id']] = email
++        internal(linked).write({'managed_grants': tracked, 'review_emails': '\n'.join(sorted(approved))})
+
+     def _intake_lock(self):
+         self.ensure_one()
+--- a/adt_company_drive_accounting/models/drive_accounting.py
++++ b/adt_company_drive_accounting/models/drive_accounting.py
+@@ -335,16 +335,21 @@
+                     ).execute()
+             self.write({'sheet_id': file['id'], 'sheet_url': 'https://docs.google.com/spreadsheets/d/%s/edit' % file['id']})
+         self.env['adt.chonlatee.drive.folder.registry'].assert_private_resource(service, self.sheet_id)
+-        current = service.permissions().list(fileId=self.sheet_id, fields='permissions(type,emailAddress,role)', supportsAllDrives=True).execute().get('permissions', [])
+-        grants = dict(self.managed_grants or {})
+-        approved = self.workspace_id._authorized_emails() if self.workspace_id else set((self.company_id.drive_review_emails or '').lower().split())
+-        for email in set((self.review_emails or '').lower().split()) & approved:
+-            if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
+-                raise UserError(_('Invalid reviewer email.'))
+-            if not any(p.get('emailAddress', '').lower() == email and p.get('role') in ('owner', 'writer') for p in current):
+-                permission = service.permissions().create(fileId=self.sheet_id, body={'type': 'user', 'role': 'writer', 'emailAddress': email}, fields='id', sendNotificationEmail=False, supportsAllDrives=True).execute()
+-                grants[permission['id']] = email
+-        self.managed_grants = grants
++        if self.workspace_id and self.sheet_first:
++            linked = self.search([('company_id', '=', self.company_id.id), ('period', '=', self.period),
++                                  ('sheet_id', '=', self.sheet_id)])
++            self.workspace_id._sync_sheet_grants(service, self.sheet_id, linked)
++        else:
++            current = service.permissions().list(fileId=self.sheet_id, fields='permissions(type,emailAddress,role)', supportsAllDrives=True).execute().get('permissions', [])
++            grants = dict(self.managed_grants or {})
++            approved = self.workspace_id._authorized_emails() if self.workspace_id else set((self.company_id.drive_review_emails or '').lower().split())
++            for email in set((self.review_emails or '').lower().split()) & approved:
++                if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
++                    raise UserError(_('Invalid reviewer email.'))
++                if not any(p.get('emailAddress', '').lower() == email and p.get('role') in ('owner', 'writer') for p in current):
++                    permission = service.permissions().create(fileId=self.sheet_id, body={'type': 'user', 'role': 'writer', 'emailAddress': email}, fields='id', sendNotificationEmail=False, supportsAllDrives=True).execute()
++                    grants[permission['id']] = email
++            self.managed_grants = grants
+         self.company_id.sudo().write({'drive_sheet_url': self.sheet_url, 'drive_sync_status': self.state, 'drive_sync_at': fields.Datetime.now()})
+
+     @api.model

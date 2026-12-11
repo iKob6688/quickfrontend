@@ -16,6 +16,11 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
   `adt_company_drive_accounting.monthly_workbook_template_id` to the master
   spreadsheet ID in the target database. Billing copies it into the existing
   private monthly results folder and initializes its review tabs on that copy.
+- Apply `odoo-addons/patches/billing-company-sheet-sharing.patch` after the
+  master patch. For an approved company, set the Odoo parameter
+  `adt_company_drive_accounting.company_sheet_sharing.<company_id>` to
+  `enabled` to grant named Google Sheet access to its active accounting
+  managers using their Odoo email addresses.
 - On iacc, route `/api/th/v1/auth/` and `/api/th/v1/billing-intake/` to the
   same q01 service. Build with the current IACC client configuration.
 
