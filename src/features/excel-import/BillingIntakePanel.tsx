@@ -7,6 +7,7 @@ import { AppLogo } from '@/components/icons/AppLogo'
 import { ExcelFileDropzone } from './ExcelFileDropzone'
 import { BillingReviewCard } from './BillingReviewCard'
 import { BillingAccountingCard } from './BillingAccountingCard'
+import { BillingLedgerCard } from './BillingLedgerCard'
 import { billingIntakeRequest, IntakeError } from './billingIntakeApi'
 import './billing-intake.css'
 
@@ -296,6 +297,15 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
               <>
                 <BillingReviewCard jobId={String(job.id)} staff={staff} editable={!submitted}
                   onChange={() => queryClient.invalidateQueries({ queryKey })} />
+                {staff && job.sheet_exists && (
+                  <BillingLedgerCard jobId={String(job.id)} company={job.company} period={job.period}
+                    onChange={async () => {
+                      await Promise.all([
+                        queryClient.invalidateQueries({ queryKey }),
+                        queryClient.invalidateQueries({ queryKey: ['billing-review', staff, String(job.id)] }),
+                      ])
+                    }} />
+                )}
                 {!submitted && (
                   <section className="biq-handoff" aria-label="ส่งงานให้ Billing">
                     <p>{job.can_submit ? 'รายการพร้อมส่งให้ Billing' : 'ตรวจรายการให้ครบและรอ Billing อ่านผลจากชีตก่อนส่งงาน'}</p>

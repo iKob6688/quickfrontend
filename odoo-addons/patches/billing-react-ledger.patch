@@ -1,0 +1,95 @@
+--- a/adt_th_api/controllers/api_billing.py
++++ b/adt_th_api/controllers/api_billing.py
+@@ -8,7 +8,7 @@
+ from markupsafe import Markup
+
+ from odoo import _, fields, http
+-from odoo.exceptions import AccessError, UserError
++from odoo.exceptions import AccessError, UserError, ValidationError
+ from odoo.http import request
+
+ from .api_base import AdtApiBaseController
+@@ -603,6 +603,63 @@
+         except UserError as error:
+             return self._intake_error(str(error), 409)
+
++    def _intake_ledger_state(self, target):
++        moves = target._period_batches().document_ids.entry_ids.move_id
++        drafts = moves.filtered(lambda move: move.state == 'draft' and move.company_id == target.company_id
++                                and move.date and move.date.strftime('%Y-%m') == target.period).sorted('id')
++        revision = intake_digest(json.dumps(
++            [(move.id, str(move.write_date)) for move in drafts],
++            separators=(',', ':'),
++        ))
++        return drafts, {
++            'drafts': len(drafts),
++            'posted': len(moves.filtered(lambda move: move.state == 'posted' and move.company_id == target.company_id
++                                         and move.date and move.date.strftime('%Y-%m') == target.period)),
++            'revision': revision,
++        }
++
++    @http.route(INTAKE_API + '/ledger', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
++    def intake_ledger(self):
++        from google.auth.exceptions import GoogleAuthError
++        from googleapiclient.errors import HttpError
++
++        write = request.httprequest.method == 'POST'
++        if (request.httprequest.headers.get('X-Intake-Mode') != 'staff'
++                or (write and request.httprequest.headers.get('X-Intake-Request') != 'ledger')):
++            return self._intake_denied()
++        target = self._intake_staff_target(lock=write)
++        if not target:
++            return self._intake_denied()
++        target = target.sudo(False).with_company(target.company_id)
++        try:
++            drafts, state = self._intake_ledger_state(target)
++            if not write:
++                return self._intake_response(state)
++            data = request.httprequest.get_json(silent=True)
++            if not isinstance(data, dict) or data.get('operation') not in ('draft', 'update', 'post'):
++                return self._intake_error(_('รูปแบบคำขอลงบัญชีไม่ถูกต้อง'), 400)
++            operation = data['operation']
++            if not target._intake_has_sheet():
++                return self._intake_error(_('ยังไม่มี Google Sheet ของงวดนี้'), 409)
++            with request.env.cr.savepoint():
++                if operation == 'draft':
++                    result = target.action_create_ready_drafts()['params']['booking_counts']
++                elif operation == 'update':
++                    target.action_update_reviewed_drafts()
++                    result = {}
++                else:
++                    if not drafts or data.get('revision') != state['revision']:
++                        raise UserError(_('รายการ Draft เปลี่ยนแล้ว กรุณาตรวจจำนวนก่อนยืนยันใหม่'))
++                    posted, blocked = target._post_reviewed_drafts(moves_to_post=drafts)
++                    result = {'posted': len(posted), 'blocked': len(blocked), 'issues': blocked[:5]}
++            return self._intake_response(result)
++        except AccessError:
++            return self._intake_denied()
++        except (UserError, ValidationError) as error:
++            return self._intake_error(str(error), 409)
++        except (GoogleAuthError, HttpError):
++            return self._intake_error(_('เชื่อม Google Sheet ของงานไม่ได้ กรุณาลองใหม่'), 503)
++
+     @http.route(INTAKE_API + '/reopen', type='http', auth='public', methods=['POST'], csrf=False)
+     def intake_reopen(self):
+         if (request.httprequest.headers.get('X-Intake-Mode') != 'staff'
+--- a/adt_company_drive_accounting/models/accounting_bridge.py
++++ b/adt_company_drive_accounting/models/accounting_bridge.py
+@@ -153,7 +153,7 @@
+         self.env.ref('adt_company_drive_accounting.cron_complete_sheet_review').sudo()._trigger()
+         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {'message': _('Created %(created)s drafts; %(blocked)s records need review. Details return to Accounting tab.') % result, 'sticky': True, 'booking_counts': result}}
+
+-    def _post_reviewed_drafts(self):
++    def _post_reviewed_drafts(self, moves_to_post=None):
+         self.ensure_one()
+         self._check_user(accounting=True)
+         batches = self._period_batches()
+@@ -161,6 +161,8 @@
+             raise UserError(_('ยังไม่มีเอกสารในงวดนี้'))
+         internal(batches[:1])._sync_complete_sheet()
+         entries = batches.document_ids.entry_ids.filtered(lambda line: line.move_id.state == 'draft')
++        if moves_to_post is not None:
++            entries = entries.filtered(lambda line: line.move_id in moves_to_post)
+         posted, blocked = self.env['account.move'], []
+         for line in entries.sorted('id'):
+             move = line.move_id
