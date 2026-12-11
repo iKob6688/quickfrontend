@@ -41,6 +41,10 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
 - Apply `odoo-addons/patches/billing-sheet-money-format.patch` after the
   accounting defaults and OCR queue patches to display monetary columns with
   thousands separators and two decimal places.
+- Apply `odoo-addons/patches/billing-review-debit-credit.patch` after the
+  money format and account dropdown patches. Review exposes both editable
+  account columns, and Debit Credit reflects the Review amounts and account
+  selections, including pending changes for reviewed drafts.
 
 ### Version 0.1.10
 

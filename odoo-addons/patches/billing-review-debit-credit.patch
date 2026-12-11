@@ -1,0 +1,198 @@
+--- a/adt_company_drive_accounting/models/sheet_review.py
++++ b/adt_company_drive_accounting/models/sheet_review.py
+@@ -27,7 +27,7 @@
+ MONEY_FIELDS = ('untaxed', 'vat', 'total', 'withholding_amount')
+ NUMBERS = {'untaxed', 'vat', 'total', 'withholding_amount', 'vat_rate', 'wht_rate'}
+
+-LABELS = {'filename': 'ไฟล์ต้นฉบับ', 'category': 'หมวดเอกสาร', 'page_start': 'หน้าเริ่ม', 'page_end': 'หน้าจบ', 'source_url': 'เปิดต้นฉบับ', 'status': 'สถานะ', 'issue': 'สิ่งที่ต้องตรวจ', 'number': 'เลขที่เอกสาร', 'date': 'วันที่ YYYY-MM-DD', 'counterparty_tax_id': 'เลขภาษีคู่ค้า', 'counterparty_name': 'ชื่อคู่ค้า', 'untaxed': 'มูลค่าก่อน VAT', 'vat': 'VAT', 'total': 'ยอดรวม', 'description': 'รายละเอียด', 'currency_code': 'สกุลเงิน', 'account_code': 'รหัสบัญชี', 'vat_rate': 'อัตรา VAT %', 'withholding_amount': 'หัก ณ ที่จ่าย', 'wht_rate': 'อัตราหัก ณ ที่จ่าย %', 'entry_kind': 'invoice / refund / entry', 'offset_code': 'รหัสบัญชีคู่รายการ', 'own_tax_id': 'เลขภาษีบริษัทต้นทาง', 'exception_confirmed': 'ยืนยันข้อยกเว้น OCR', 'identity_confirmed': 'ยืนยันตัวตนบริษัท', 'duplicate_confirmed': 'ยืนยันตรวจรายการซ้ำ', 'review_reason': 'เหตุผล/บันทึกรีวิว', 'continuation_page': 'ต่อจากหน้า', 'disposition': 'active / excluded', 'reviewed': 'ตรวจแล้ว', 'accounting_date': 'วันที่ลงบัญชี YYYY-MM-DD', 'journal_code': 'รหัส Journal', 'partner_ref': 'Contact Code คู่ค้า', 'counterparty_branch': 'สาขาคู่ค้า', 'tax_invoice_number': 'เลขใบกำกับภาษี', 'tax_invoice_date': 'วันที่ใบกำกับภาษี YYYY-MM-DD', 'existing_move_name': 'จับคู่เลขเอกสาร Odoo เดิม (ถ้ามี)', 'account_scope': 'กลุ่มบัญชี category / all'}
++LABELS = {'filename': 'ไฟล์ต้นฉบับ', 'category': 'หมวดเอกสาร', 'page_start': 'หน้าเริ่ม', 'page_end': 'หน้าจบ', 'source_url': 'เปิดต้นฉบับ', 'status': 'สถานะ', 'issue': 'สิ่งที่ต้องตรวจ', 'number': 'เลขที่เอกสาร', 'date': 'วันที่ YYYY-MM-DD', 'counterparty_tax_id': 'เลขภาษีคู่ค้า', 'counterparty_name': 'ชื่อคู่ค้า', 'untaxed': 'มูลค่าก่อน VAT', 'vat': 'VAT', 'total': 'ยอดรวม', 'description': 'รายละเอียด', 'currency_code': 'สกุลเงิน', 'account_code': 'บัญชีหลัก (ซื้อ: เดบิต / ขาย: เครดิต)', 'vat_rate': 'อัตรา VAT %', 'withholding_amount': 'หัก ณ ที่จ่าย', 'wht_rate': 'อัตราหัก ณ ที่จ่าย %', 'entry_kind': 'invoice / refund / entry', 'offset_code': 'บัญชีคู่รายการ (ซื้อ: เครดิต / ขาย: เดบิต)', 'own_tax_id': 'เลขภาษีบริษัทต้นทาง', 'exception_confirmed': 'ยืนยันข้อยกเว้น OCR', 'identity_confirmed': 'ยืนยันตัวตนบริษัท', 'duplicate_confirmed': 'ยืนยันตรวจรายการซ้ำ', 'review_reason': 'เหตุผล/บันทึกรีวิว', 'continuation_page': 'ต่อจากหน้า', 'disposition': 'active / excluded', 'reviewed': 'ตรวจแล้ว', 'accounting_date': 'วันที่ลงบัญชี YYYY-MM-DD', 'journal_code': 'รหัส Journal', 'partner_ref': 'Contact Code คู่ค้า', 'counterparty_branch': 'สาขาคู่ค้า', 'tax_invoice_number': 'เลขใบกำกับภาษี', 'tax_invoice_date': 'วันที่ใบกำกับภาษี YYYY-MM-DD', 'existing_move_name': 'จับคู่เลขเอกสาร Odoo เดิม (ถ้ามี)', 'account_scope': 'กลุ่มบัญชี category / all'}
+ INITIALIZING = 'INITIALIZING_REVIEW_CELLS'
+
+
+@@ -345,8 +345,8 @@
+                 message = str(exc)[:300] if isinstance(exc, (UserError, ValueError, TypeError)) else 'Manual row not imported (%s)' % type(exc).__name__
+                 manual_updates.append({'range': "'Manual'!%s%s" % (column(key_index + 2), number), 'values': [[message]]})
+         if not self.sheet_compact_review and titles.get('Review', {}).get('sheetId') is not None:
+-            hidden = ('category', 'page_start', 'page_end', 'own_tax_id', 'offset_code',
+-                      'continuation_page', 'existing_move_name', 'account_scope')
++            hidden = ('category', 'page_start', 'page_end', 'own_tax_id',
++                      'continuation_page', 'existing_move_name')
+             grid = titles['Review']['sheetId']
+             formatting = []
+             for key in hidden:
+--- a/adt_company_drive_accounting/models/configuration_flow.py
++++ b/adt_company_drive_accounting/models/configuration_flow.py
+@@ -224,21 +224,36 @@
+         book = review.sheets(self.env).spreadsheets()
+         meta = book.get(spreadsheetId=self.sheet_id, fields='sheets(properties)').execute()
+         titles = {item['properties']['title']: item['properties'] for item in meta.get('sheets', [])}
+-        if 'Accounts' not in titles:
+-            book.batchUpdate(spreadsheetId=self.sheet_id, body={'requests': [{'addSheet': {'properties': {'title': 'Accounts', 'gridProperties': {'rowCount': 2000, 'columnCount': 3, 'frozenRowCount': 1}}}}]}).execute()
+-        accounts = self.env['account.account'].with_company(self.company_id).search([('company_ids', 'in', self.company_id.ids), ('deprecated', '=', False), ('account_type', 'not in', ['asset_receivable','liability_payable','off_balance'])], order='code')
++        prop = titles.get('Accounts')
++        if not prop:
++            added = book.batchUpdate(spreadsheetId=self.sheet_id, body={'requests': [
++                {'addSheet': {'properties': {'title': 'Accounts',
++                 'gridProperties': {'rowCount': 2000, 'columnCount': 4, 'frozenRowCount': 1}}}},
++            ]}).execute()
++            prop = added['replies'][0]['addSheet']['properties']
++        all_accounts = self.env['account.account'].with_company(self.company_id).search([
++            ('company_ids', 'in', self.company_id.ids), ('deprecated', '=', False),
++        ], order='code')
++        accounts = all_accounts.filtered(lambda account: account.account_type not in (
++            'asset_receivable', 'liability_payable', 'off_balance',
++        ))
+         preferred = accounts.filtered('drive_master_account') if self.company_id.drive_master_chart else accounts
+-        pools = [accounts, preferred.filtered(lambda a: a.account_type in ('income','income_other')), preferred.filtered(lambda a: a.account_type.startswith('expense'))]
++        pools = [accounts, preferred.filtered(lambda account: account.account_type in ('income', 'income_other')),
++                 preferred.filtered(lambda account: account.account_type.startswith('expense')), all_accounts]
+         size = max([1] + [len(pool) for pool in pools])
+-        prop = titles.get('Accounts')
+-        if not prop and size + 1 > 2000:
+-            refreshed=book.get(spreadsheetId=self.sheet_id,fields='sheets(properties)').execute()
+-            prop=next(item['properties'] for item in refreshed['sheets'] if item['properties']['title']=='Accounts')
+-        if prop and prop.get('gridProperties', {}).get('rowCount', 0) < size + 1:
+-            book.batchUpdate(spreadsheetId=self.sheet_id,body={'requests':[{'updateSheetProperties':{'properties':{'sheetId':prop['sheetId'],'gridProperties':{'rowCount':size+100}},'fields':'gridProperties.rowCount'}}]}).execute()
+-        rows = [['ทุกบัญชีที่ลงรายการได้','รายได้','ค่าใช้จ่าย']]
+-        labels = [['%s | %s' % (a.drive_csv_code or a.code,a.name) for a in pool] for pool in pools]
+-        rows += [[labels[j][i] if i < len(labels[j]) else '' for j in range(3)] for i in range(size)]
++        grid = prop['gridProperties']
++        if grid['rowCount'] < size + 1 or grid['columnCount'] < len(pools):
++            book.batchUpdate(spreadsheetId=self.sheet_id, body={'requests': [{'updateSheetProperties': {
++                'properties': {'sheetId': prop['sheetId'], 'gridProperties': {
++                    'rowCount': max(grid['rowCount'], size + 1),
++                    'columnCount': max(grid['columnCount'], len(pools)),
++                }},
++                'fields': 'gridProperties.rowCount,gridProperties.columnCount',
++            }}]}).execute()
++        rows = [['ทุกบัญชีที่ลงรายการได้', 'รายได้', 'ค่าใช้จ่าย', 'ผังบัญชีบริษัท']]
++        labels = [['%s | %s' % (account.drive_csv_code or account.code, account.name) for account in pool]
++                  for pool in pools]
++        rows += [[pool[index] if index < len(pool) else '' for pool in labels] for index in range(size)]
+         book.values().batchUpdate(spreadsheetId=self.sheet_id,body={'valueInputOption':'RAW','data':[{'range':"'Accounts'!A1",'values':rows}]}).execute()
+         metadata = book.values().get(spreadsheetId=self.sheet_id,range="'Review'!A:J",valueRenderOption='UNFORMATTED_VALUE').execute().get('values',[])
+         entries = self.env['company.drive.entry'].search([('company_id','=',self.company_id.id),('batch_id.period','=',self.period)])
+@@ -248,6 +263,7 @@
+             return
+         account_index = len(review.META) + review.EDIT.index('account_code')
+         scope_index = len(review.META) + review.EDIT.index('account_scope')
++        offset_index = len(review.META) + review.EDIT.index('offset_code')
+         account_range = {
+             'sheetId': review_tab['sheetId'], 'startRowIndex': 1,
+             'startColumnIndex': account_index, 'endColumnIndex': account_index + 1,
+@@ -262,8 +278,20 @@
+                 'strict': False, 'showCustomUi': True,
+             }
+
++        offset_range = dict(account_range, startColumnIndex=offset_index, endColumnIndex=offset_index + 1)
+         requests = [
++            {'updateDimensionProperties': {
++                'range': {'sheetId': review_tab['sheetId'], 'dimension': 'COLUMNS',
++                          'startIndex': index, 'endIndex': index + 1},
++                'properties': {'hiddenByUser': False}, 'fields': 'hiddenByUser',
++            }} for index in (offset_index, scope_index)
++        ]
++        requests.extend([
+             {'setDataValidation': {'range': account_range, 'rule': account_rule(0)}},
++            {'setDataValidation': {'range': offset_range, 'rule': account_rule(3)}},
++            {'repeatCell': {'range': offset_range, 'cell': {
++                'note': 'ซื้อหรือค่าใช้จ่าย: บัญชีเครดิต · ขาย: บัญชีเดบิต · ใบลดหนี้จะแสดงกลับด้านใน Debit Credit',
++            }, 'fields': 'note'}},
+             {'setDataValidation': {
+                 'range': {'sheetId': review_tab['sheetId'], 'startRowIndex': 1,
+                           'startColumnIndex': scope_index, 'endColumnIndex': scope_index + 1},
+@@ -271,7 +299,7 @@
+                     {'userEnteredValue': 'category'}, {'userEnteredValue': 'all'},
+                 ]}, 'strict': True, 'showCustomUi': True},
+             }},
+-        ]
++        ])
+         for row_index, row in enumerate(metadata[1:], 1):
+             entry = sources.get(str(row[0])) if row else False
+             if not entry or entry.account_scope == 'all':
+--- a/adt_billing_portal_accounts/models/defaults.py
++++ b/adt_billing_portal_accounts/models/defaults.py
+@@ -127,35 +127,7 @@
+             ('batch_id', 'in', batches.ids), ('continuation_id', '=', False),
+             ('disposition', '!=', 'excluded'),
+         ], order='id')
+-        for entry in entries:
+-            category = entry.document_id.category
+-            if category not in CATEGORIES:
+-                continue
+-            setup = (entry.batch_id.portal_account_snapshot or {}).get(category)
+-            sale = category == 'sale'
+-            if setup:
+-                journal, main, control = entry._portal_review_accounts(setup)
+-            else:
+-                journal = entry.batch_id[category + '_journal_id']
+-                main = entry.account_id or entry.batch_id[category + '_account_id']
+-                partner = entry.partner_id.commercial_partner_id.with_company(self.company_id)
+-                control = entry.offset_account_id or (
+-                    partner.property_account_receivable_id if sale else partner.property_account_payable_id
+-                )
+-            debit, credit = (control, main) if sale else (main, control)
+-            debit_amount, credit_amount = ('', '') if entry.is_placeholder else (
+-                (entry.total, entry.untaxed) if sale else (entry.untaxed, entry.total)
+-            )
+-            if entry.entry_kind == 'refund':
+-                debit, credit = credit, debit
+-                debit_amount, credit_amount = credit_amount, debit_amount
+-            rows.append([
+-                entry.manual_source_key or str(entry.id), entry.number or entry.document_id.filename,
+-                CATEGORIES[category], entry.journal_code or journal.code or '', debit.display_name or '',
+-                debit_amount, credit.display_name or '', credit_amount,
+-                '' if entry.is_placeholder else entry.vat, entry.currency_code or '', entry.document_id.source_url,
+-                'Portal / Review' if setup else 'Odoo / Review เดิม',
+-            ])
++        rows.extend(entry._portal_debit_credit_row() for entry in entries if entry.document_id.category in CATEGORIES)
+         book = sheets(self.env).spreadsheets()
+         title = 'Debit Credit'
+         meta = book.get(spreadsheetId=self.sheet_id, fields='sheets(properties)').execute()
+@@ -197,6 +169,46 @@
+             setup['debit' if sale else 'credit']).exists()
+         return journal, main, control
+
++    def _portal_debit_credit_row(self):
++        self.ensure_one()
++        category = self.document_id.category
++        setup = (self.batch_id.portal_account_snapshot or {}).get(category)
++        sale = category == 'sale'
++        if setup:
++            journal, main, control = self._portal_review_accounts(setup)
++        else:
++            journal = self.batch_id[category + '_journal_id']
++            main = self.account_id or self.batch_id[category + '_account_id']
++            partner = self.partner_id.commercial_partner_id.with_company(self.company_id)
++            control = self.offset_account_id or (
++                partner.property_account_receivable_id if sale else partner.property_account_payable_id
++            )
++        pending = self.pending_review or {}
++        if self.move_id.state != 'draft' or not pending.get('reviewed') or self.sheet_issue or self.review_rejected:
++            pending = {}
++        accounts = self.env['account.account'].with_company(self.company_id)
++        if 'account_id' in pending:
++            main = accounts.browse(pending['account_id']).exists()
++        if 'offset_account_id' in pending:
++            control = accounts.browse(pending['offset_account_id']).exists()
++        debit, credit = (control, main) if sale else (main, control)
++        total = pending.get('total', self.total)
++        untaxed = pending.get('untaxed', self.untaxed)
++        debit_amount, credit_amount = ('', '') if self.is_placeholder else (
++            (total, untaxed) if sale else (untaxed, total)
++        )
++        if pending.get('entry_kind', self.entry_kind) == 'refund':
++            debit, credit = credit, debit
++            debit_amount, credit_amount = credit_amount, debit_amount
++        source = 'รออัปเดต Draft จาก Review' if pending else ('Portal / Review' if setup else 'Odoo / Review เดิม')
++        return [
++            self.manual_source_key or str(self.id), self.number or self.document_id.filename,
++            CATEGORIES[category], pending.get('journal_code', self.journal_code) or journal.code or '',
++            debit.display_name or '', debit_amount, credit.display_name or '', credit_amount,
++            '' if self.is_placeholder else pending.get('vat', self.vat),
++            pending.get('currency_code', self.currency_code) or '', self.document_id.source_url, source,
++        ]
++
+     def _ai_values(self):
+         values = super()._ai_values()
+         setup = (self.batch_id.portal_account_snapshot or {}).get(self.document_id.category)
