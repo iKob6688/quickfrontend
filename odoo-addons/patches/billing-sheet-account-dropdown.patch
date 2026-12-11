@@ -1,0 +1,80 @@
+--- a/adt_company_drive_accounting/models/configuration_flow.py
++++ b/adt_company_drive_accounting/models/configuration_flow.py
+@@ -216,6 +216,11 @@
+
+     def _sync_complete_sheet(self):
+         result = super()._sync_complete_sheet()
++        self._sync_account_dropdowns()
++        return result
++
++    def _sync_account_dropdowns(self):
++        self.ensure_one()
+         book = review.sheets(self.env).spreadsheets()
+         meta = book.get(spreadsheetId=self.sheet_id, fields='sheets(properties)').execute()
+         titles = {item['properties']['title']: item['properties'] for item in meta.get('sheets', [])}
+@@ -238,20 +243,51 @@
+         metadata = book.values().get(spreadsheetId=self.sheet_id,range="'Review'!A:J",valueRenderOption='UNFORMATTED_VALUE').execute().get('values',[])
+         entries = self.env['company.drive.entry'].search([('company_id','=',self.company_id.id),('batch_id.period','=',self.period)])
+         sources = {entry.manual_source_key or str(entry.id): entry for entry in entries}
+-        requests=[]
+-        if 'Review' in titles:
+-            requests.append({'setDataValidation': {'range': {'sheetId': titles['Review']['sheetId'], 'startRowIndex': 1, 'startColumnIndex': len(review.META) + review.EDIT.index('account_scope'), 'endColumnIndex': len(review.META) + review.EDIT.index('account_scope') + 1}, 'rule': {'condition': {'type': 'ONE_OF_LIST', 'values': [{'userEnteredValue': 'category'}, {'userEnteredValue': 'all'}]}, 'strict': True, 'showCustomUi': True}}})
+-            for number,row in enumerate(metadata[1:],2):
+-                entry=sources.get(str(row[0])) if row else False
+-                if not entry: continue
+-                index=0 if entry.account_scope=='all' else (1 if entry.document_id.category=='sale' else 2)
+-                letter=review.column(index+1)
+-                requests.append({'setDataValidation':{'range':{'sheetId':titles['Review']['sheetId'],'startRowIndex':number-1,'endRowIndex':number,'startColumnIndex':20,'endColumnIndex':21},'rule':{'condition':{'type':'ONE_OF_RANGE','values':[{'userEnteredValue':"='Accounts'!$%s$2:$%s$%s"%(letter,letter,max(2,len(pools[index])+1))}]},'strict':False,'showCustomUi':True}}})
+-        if 'Review' in titles:
+-            scope_column=review.column(len(review.META)+review.EDIT.index('account_scope')+1)
+-            requests.append({'repeatCell': {'range': {'sheetId': titles['Review']['sheetId'], 'startRowIndex': 1, 'startColumnIndex': 20, 'endColumnIndex': 21}, 'cell': {'note': 'พิมพ์รหัสหรือชื่อเพื่อค้นหาใน dropdown; หากต้องการขาอื่น ให้เลือก all ที่คอลัมน์ %s (กลุ่มบัญชี) หรือคัดลอกรหัสจากแท็บ Accounts' % scope_column}, 'fields': 'note'}})
+-        if requests: book.batchUpdate(spreadsheetId=self.sheet_id,body={'requests':requests}).execute()
+-        return result
++        review_tab = titles.get('Review')
++        if not review_tab:
++            return
++        account_index = len(review.META) + review.EDIT.index('account_code')
++        scope_index = len(review.META) + review.EDIT.index('account_scope')
++        account_range = {
++            'sheetId': review_tab['sheetId'], 'startRowIndex': 1,
++            'startColumnIndex': account_index, 'endColumnIndex': account_index + 1,
++        }
++
++        def account_rule(index):
++            letter = review.column(index + 1)
++            return {
++                'condition': {'type': 'ONE_OF_RANGE', 'values': [{
++                    'userEnteredValue': f"='Accounts'!${letter}$2:${letter}${max(2, len(pools[index]) + 1)}",
++                }]},
++                'strict': False, 'showCustomUi': True,
++            }
++
++        requests = [
++            {'setDataValidation': {'range': account_range, 'rule': account_rule(0)}},
++            {'setDataValidation': {
++                'range': {'sheetId': review_tab['sheetId'], 'startRowIndex': 1,
++                          'startColumnIndex': scope_index, 'endColumnIndex': scope_index + 1},
++                'rule': {'condition': {'type': 'ONE_OF_LIST', 'values': [
++                    {'userEnteredValue': 'category'}, {'userEnteredValue': 'all'},
++                ]}, 'strict': True, 'showCustomUi': True},
++            }},
++        ]
++        for row_index, row in enumerate(metadata[1:], 1):
++            entry = sources.get(str(row[0])) if row else False
++            if not entry or entry.account_scope == 'all':
++                continue
++            index = 1 if entry.document_id.category == 'sale' else 2
++            if pools[index]:
++                requests.append({'setDataValidation': {
++                    'range': dict(account_range, startRowIndex=row_index, endRowIndex=row_index + 1),
++                    'rule': account_rule(index),
++                }})
++        requests.append({'repeatCell': {
++            'range': account_range,
++            'cell': {'note': 'ค้นหาด้วยรหัสหรือชื่อบัญชี หากต้องการแสดงทุกบัญชี ให้เลือก all ในคอลัมน์ %s (กลุ่มบัญชี)' % review.column(scope_index + 1)},
++            'fields': 'note',
++        }})
++        book.batchUpdate(spreadsheetId=self.sheet_id, body={'requests': requests}).execute()
+
+
+ class Opening(models.TransientModel):

@@ -12,6 +12,9 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
   shows the link to users who can open the period.
 - Apply `odoo-addons/patches/billing-sheet-link-visibility.patch` after the
   company sharing patch. Drive still evaluates the signed-in Google account.
+- Apply `odoo-addons/patches/billing-sheet-account-dropdown.patch` to put
+  company account choices on blank Review rows. Billing still uses category
+  choices on matching OCR rows when the category has accounts.
 
 ### Version 0.1.10
 
