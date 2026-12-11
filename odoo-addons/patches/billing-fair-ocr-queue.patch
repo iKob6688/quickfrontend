@@ -1,0 +1,23 @@
+--- a/adt_company_drive_accounting/models/sheet_review.py
++++ b/adt_company_drive_accounting/models/sheet_review.py
+@@ -149,10 +149,19 @@
+     @api.model
+     def _cron_step(self):
+         self.flush_model(['state', 'sheet_first'])
+-        self.env.cr.execute("SELECT id FROM company_drive_batch WHERE sheet_first AND state IN ('scanning','indexing','running') ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1")
++        params = self.env['ir.config_parameter'].sudo()
++        cursor_key = 'adt_company_drive_accounting.sheet_step_cursor'
++        cursor = int(params.get_param(cursor_key, '0'))
++        self.env.cr.execute("""
++            SELECT id FROM company_drive_batch
++            WHERE sheet_first AND state IN ('scanning', 'indexing', 'running')
++            ORDER BY (id <= %s), id
++            FOR UPDATE SKIP LOCKED LIMIT 1
++        """, [cursor])
+         row = self.env.cr.fetchone()
+         if not row:
+             return super()._cron_step()
++        params.set_param(cursor_key, str(row[0]))
+         batch = self.browse(row[0])
+         actor = batch.requested_by
+         if batch.company_id not in actor.company_ids:

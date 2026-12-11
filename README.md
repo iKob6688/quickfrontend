@@ -12,6 +12,8 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
 - Apply `odoo-addons/patches/billing-multi-file-upload.patch` after the
   Sheet visibility patch. Billing accepts files while OCR is running and
   queues another scan through its existing workspace worker.
+- Apply `odoo-addons/patches/billing-fair-ocr-queue.patch` to rotate OCR
+  worker turns across active monthly batches.
 
 ### Version 0.1.11
 
