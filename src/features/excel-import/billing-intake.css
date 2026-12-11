@@ -116,6 +116,7 @@
 .biq-entry-name > span { color: var(--biq-muted); font-size: .84rem; }
 .biq-file-icon { color: var(--biq-blue); font-size: 1.1rem; }
 .biq-pagination, .biq-review-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .65rem; margin-top: .5rem; }
+.biq-review-modes { display: flex; flex-wrap: wrap; gap: .35rem; }
 .biq-detail { min-width: 0; display: grid; gap: .7rem; padding: 1rem; background: #f8fbff; border: 1px solid var(--biq-line); border-radius: .7rem; }
 .biq-detail-heading { display: flex; align-items: start; justify-content: space-between; gap: .6rem; }
 .biq-detail-heading h3 { font-size: 1.05rem; margin: .2rem 0 0; }

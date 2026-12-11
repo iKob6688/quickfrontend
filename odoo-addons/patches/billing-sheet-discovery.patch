@@ -1,0 +1,36 @@
+--- a/adt_company_drive_accounting/models/workspace.py
++++ b/adt_company_drive_accounting/models/workspace.py
+@@ -378,8 +378,11 @@
+         params.set_param(self._intake_handoff_key(), False)
+         self.invalidate_recordset(['status_text'])
+
++    def _intake_current_sheet(self):
++        return self._period_batches().filtered(lambda batch: batch.sheet_id and not batch.purged_at)[:1]
++
+     def _intake_has_sheet(self):
+-        return bool(self._period_batches().filtered(lambda batch: batch.sheet_id and not batch.purged_at))
++        return bool(self._intake_current_sheet())
+
+     def _intake_staged_sources_key(self):
+         return self._intake_parameter_key() + '.staged_sources'
+@@ -472,7 +475,8 @@
+
+     def _intake_snapshot(self, staff=False):
+         documents = self.batch_ids.document_ids
+-        has_sheet = self._intake_has_sheet()
++        sheet = self._intake_current_sheet()
++        has_sheet = bool(sheet)
+         staged = len(self._intake_staged_sources()) if not has_sheet else 0
+         labels = dict(self._fields['state']._description_selection(self.env))
+         return {
+@@ -481,6 +485,10 @@
+             'period': self.period, 'can_upload': self._intake_open(),
+             'supports_accounting_setup': hasattr(self, '_portal_account_options'),
+             'sheet_exists': has_sheet,
++            'sheet_url': sheet.sheet_url if staff and sheet else False,
++            'sheet_synced_at': fields.Datetime.to_string(sheet.sheet_sync_at) if sheet and sheet.sheet_sync_at else False,
++            'sheet_sync_failed': bool(sheet and sheet.sheet_sync_error),
++            'sheet_pending': bool(not sheet and self.batch_ids.filtered(lambda batch: batch.state in ACTIVE)),
+             'status': _('ส่งงานให้ Billing แล้ว') if self._intake_submitted_at() else labels.get(self.state, self.state),
+             'supports_review': True,
+             'submitted_at': self._intake_submitted_at() or False,

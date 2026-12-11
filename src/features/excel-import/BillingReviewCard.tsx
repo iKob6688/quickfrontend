@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { billingIntakeRequest } from './billingIntakeApi'
 
 type Cell = string | number | boolean
-type Column = { key: string; label: string; kind: 'text' | 'number' | 'date' }
+type Section = 'ocr' | 'accounting'
+type Column = { key: string; label: string; kind: 'text' | 'number' | 'date'; section?: Section }
 type Entry = { id: number; filename: string; category: string; label: string; reviewed: boolean }
 type Queue = { rows: Entry[]; next: number | null }
 type Review = {
@@ -15,6 +16,7 @@ type Review = {
   issue: string
   source_text?: string
   reviewed: boolean
+  editable?: boolean
 }
 
 const categoryLabels: Record<string, string> = {
@@ -42,37 +44,65 @@ function reviewRequest<T>(staff: boolean, jobId: string, path: string, data?: ob
   }, staff)
 }
 
-function ReviewForm({ jobId, staff, entry, review, editable, refresh }: {
+function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, loading, section, setSection }: {
   jobId: string
   staff: boolean
   entry: Entry
   review: Review
   editable: boolean
-  refresh: () => Promise<void>
+  refresh: (updated: Review) => Promise<void>
+  reload: () => void
+  loading: boolean
+  section: Section
+  setSection: (section: Section) => void
 }) {
   const [changes, setChanges] = useState<Record<string, Cell>>({})
   const [reviewed, setReviewed] = useState(review.reviewed)
+  const dirty = Object.keys(changes).length > 0 || reviewed !== review.reviewed
   const save = useMutation({
     mutationFn: () => reviewRequest<Review>(staff, jobId, `/${entry.id}`, {
       revision: review.revision, changes, reviewed,
     }),
-    onSuccess: refresh,
+    onSuccess: (updated) => {
+      setChanges({})
+      setReviewed(updated.reviewed)
+      return refresh(updated)
+    },
   })
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (editable && !save.isPending) save.mutate()
+    if (editable && dirty && !save.isPending && !loading) save.mutate()
   }
 
+  const fields = review.fields.filter((field) => (field.section ?? 'ocr') === section)
   const groups = [
-    { label: 'ข้อมูลเอกสาร', fields: review.fields.filter((field) => field.kind !== 'number') },
-    { label: 'ยอดเงิน', fields: review.fields.filter((field) => field.kind === 'number') },
+    { label: section === 'ocr' ? 'ข้อมูลเอกสาร' : 'ข้อมูลลงบัญชี', fields: fields.filter((field) => field.kind !== 'number') },
+    { label: section === 'ocr' ? 'ยอดเงิน' : 'อัตราภาษี', fields: fields.filter((field) => field.kind === 'number') },
   ]
 
   return (
     <form className="biq-review-form" onSubmit={submit}>
+      <div className="biq-review-actions">
+        {review.fields.some((field) => field.section === 'accounting') && (
+          <div className="biq-review-modes" role="group" aria-label="มุมมองรายการจากชีต">
+            <Button type="button" size="sm" variant={section === 'ocr' ? 'primary' : 'ghost'}
+              aria-pressed={section === 'ocr'} onClick={() => setSection('ocr')}>ตรวจ OCR</Button>
+            <Button type="button" size="sm" variant={section === 'accounting' ? 'primary' : 'ghost'}
+              aria-pressed={section === 'accounting'} onClick={() => setSection('accounting')}>ลงบัญชี</Button>
+          </div>
+        )}
+        <Button type="button" size="sm" variant="ghost" disabled={save.isPending} isLoading={loading}
+          onClick={() => {
+            if (dirty && !window.confirm('โหลดข้อมูลจากชีตใหม่และละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่?')) return
+            setChanges({})
+            setReviewed(review.reviewed)
+            save.reset()
+            reload()
+          }}>โหลดจากชีตล่าสุด</Button>
+      </div>
       {review.issue && <p className="biq-notice" role="status">{review.issue}</p>}
-      {review.source_text && (
+      {section === 'ocr' && review.source_text && (
         <details className="biq-source">
           <summary>อ่านข้อความจาก OCR</summary>
           <pre>{review.source_text}</pre>
@@ -88,10 +118,10 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh }: {
                   {fieldLabel}
                   <input
                     className="form-control"
-                    type={kind}
+                    type={kind === 'date' && review.values[key] && !/^\d{4}-\d{2}-\d{2}$/.test(String(review.values[key])) ? 'text' : kind}
                     step={kind === 'number' ? 'any' : undefined}
                     value={String(changes[key] ?? review.values[key] ?? '')}
-                    disabled={save.isPending}
+                    disabled={save.isPending || loading}
                     onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}
                   />
                 </label>
@@ -117,11 +147,11 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh }: {
       {editable && (
         <div className="biq-review-actions">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={reviewed} disabled={save.isPending}
+            <input type="checkbox" checked={reviewed} disabled={save.isPending || loading}
               onChange={(event) => setReviewed(event.target.checked)} />
             ตรวจรายการนี้แล้ว
           </label>
-          <Button type="submit" isLoading={save.isPending}>บันทึกรายการ</Button>
+          <Button type="submit" disabled={!dirty || loading} isLoading={save.isPending}>บันทึกลงชีต</Button>
         </div>
       )}
       {save.error && <p className="biq-notice biq-error" role="alert">{save.error.message}</p>}
@@ -130,6 +160,8 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh }: {
 }
 
 export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
+  const queryClient = useQueryClient()
+  const [section, setSection] = useState<Section>('ocr')
   const [cursor, setCursor] = useState(0)
   const [savedId, setSavedId] = useState<number | null>(null)
   const detailTitle = useRef<HTMLHeadingElement>(null)
@@ -141,20 +173,24 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
     retry: false,
     refetchInterval: 10_000,
   })
+  const detailKey = ['billing-review', staff, jobId, active?.id, 'detail']
   const detail = useQuery({
-    queryKey: ['billing-review', staff, jobId, active?.id, 'detail'],
+    queryKey: detailKey,
     enabled: !!active,
     queryFn: () => reviewRequest<Review>(staff, jobId, `/${active?.id}`),
     retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 
   useEffect(() => {
     if (active) detailTitle.current?.focus()
   }, [active])
 
-  async function refresh() {
+  async function refresh(updated: Review) {
+    queryClient.setQueryData(detailKey, updated)
     setSavedId(active?.id ?? null)
-    await Promise.all([detail.refetch(), queue.refetch(), onChange()])
+    await Promise.all([queue.refetch(), onChange()])
   }
 
   const selected = queue.data?.rows.find((entry) => entry.id === active?.id) ?? active
@@ -210,10 +246,12 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
               </div>
               {detail.isFetching && !detail.data && <p role="status">กำลังอ่านแถวในชีต…</p>}
               {detail.error && <p className="biq-notice biq-error" role="alert">{detail.error.message}</p>}
-              {editable && !selected.reviewed && savedId === selected.id && <p className="biq-notice" role="status">บันทึกลงชีตแล้ว รอ Billing อ่านผล</p>}
+              {savedId === selected.id && <p className="biq-notice" role="status">บันทึกลงชีตแล้ว ระบบจะซิงก์เข้า Billing อัตโนมัติ</p>}
               {detail.data && (
                 <ReviewForm key={`${selected.id}:${detail.data.revision}`} jobId={jobId} staff={staff}
-                  entry={selected} review={detail.data} editable={editable} refresh={refresh} />
+                  entry={selected} review={detail.data} editable={editable && detail.data.editable !== false}
+                  refresh={refresh} reload={() => { setSavedId(null); void detail.refetch() }} loading={detail.isFetching}
+                  section={section} setSection={setSection} />
               )}
             </section>
           )}

@@ -25,6 +25,10 @@ type Job = {
   supports_review?: boolean
   supports_accounting_setup?: boolean
   sheet_exists?: boolean
+  sheet_url?: string | false
+  sheet_pending?: boolean
+  sheet_synced_at?: string | false
+  sheet_sync_failed?: boolean
   can_submit?: boolean
   submitted_at?: string | false
   can_reopen?: boolean
@@ -123,6 +127,11 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
   const accessLost = jobQuery.error instanceof IntakeError && [401, 403].includes(jobQuery.error.status)
 
   const submitted = Boolean(job?.submitted_at)
+  const sheetSyncTime = job?.sheet_synced_at
+    ? new Date(job.sheet_synced_at.replace(' ', 'T') + 'Z').toLocaleString('th-TH', {
+      dateStyle: 'medium', timeStyle: 'short', calendar: 'gregory',
+    })
+    : null
   const metrics = job ? [
     { label: 'เอกสารทั้งหมด', value: job.total, icon: 'bi-files' },
     { label: 'เก็บไฟล์แล้ว', value: job.stored, total: job.total, icon: 'bi-cloud-check' },
@@ -171,6 +180,30 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
               {job.failed > 0 && <p className="biq-notice biq-error">พบ {job.failed} ไฟล์ที่ประมวลผลไม่สำเร็จ</p>}
             </section>
 
+            {job.supports_accounting_setup && (
+              <Card className="biq-card" header={<h2>Google Sheet ประจำงวด</h2>}>
+                <div className="biq-review-actions">
+                  <p className="mb-0" role="status">
+                    {job.sheet_exists
+                      ? job.sheet_sync_failed
+                        ? 'ชีตพร้อมใช้งาน แต่การซิงก์กับ Odoo ล่าสุดมีปัญหา'
+                        : sheetSyncTime
+                          ? `ซิงก์กับ Odoo ล่าสุด ${sheetSyncTime}`
+                          : 'ชีตพร้อมใช้งาน รอซิงก์กับ Odoo รอบแรก'
+                      : job.sheet_pending ? 'Billing กำลังสร้างชีต' : 'งวดนี้ยังไม่มีชีต'}
+                  </p>
+                  <div className="biq-review-modes">
+                    {staff && job.sheet_url && (
+                      <a className="btn btn-outline-secondary btn-sm" href={job.sheet_url}
+                        target="_blank" rel="noopener noreferrer">เปิด Google Sheet</a>
+                    )}
+                    <Button size="sm" variant="ghost" disabled={jobQuery.isFetching}
+                      onClick={() => void jobQuery.refetch()}>อัปเดตสถานะชีต</Button>
+                  </div>
+                </div>
+              </Card>
+            )}
+
             {staff && submitted && job.can_reopen && (
               <section className="biq-handoff" aria-label="เปิดงวดเพื่อแก้ไข">
                 {reopenRequested ? (
@@ -189,7 +222,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
             )}
 
             {job.supports_accounting_setup && (
-              <BillingAccountingCard jobId={String(job.id)} staff={staff}
+              <BillingAccountingCard jobId={String(job.id)} staff={staff} sheetExists={Boolean(job.sheet_exists)}
                 onChange={() => queryClient.invalidateQueries({ queryKey })} />
             )}
             {!submitted && (

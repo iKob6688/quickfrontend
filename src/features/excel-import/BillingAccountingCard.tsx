@@ -49,14 +49,15 @@ function accounting(jobId: string, staff: boolean, data?: Update) {
   }, staff)
 }
 
-export function BillingAccountingCard({ jobId, staff, onChange }: {
+export function BillingAccountingCard({ jobId, staff, sheetExists, onChange }: {
   jobId: string
   staff: boolean
+  sheetExists: boolean
   onChange: () => Promise<void>
 }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<{ revision: string; values: Record<string, number> } | null>(null)
-  const queryKey = ['billing-accounting', staff, jobId]
+  const queryKey = ['billing-accounting', staff, jobId, sheetExists]
   const setupQuery = useQuery({
     queryKey,
     queryFn: () => accounting(jobId, staff),

@@ -1,0 +1,92 @@
+--- a/adt_th_api/controllers/api_billing.py
++++ b/adt_th_api/controllers/api_billing.py
+@@ -21,6 +21,12 @@
+     'number', 'date', 'counterparty_tax_id', 'counterparty_name', 'description',
+     'currency_code', 'untaxed', 'vat', 'total', 'withholding_amount',
+ )
++INTAKE_ACCOUNTING_REVIEW_FIELDS = (
++    'accounting_date', 'journal_code', 'entry_kind', 'account_code', 'offset_code',
++    'partner_ref', 'counterparty_branch', 'tax_invoice_number', 'tax_invoice_date',
++    'vat_rate', 'wht_rate', 'review_reason',
++)
++INTAKE_REVIEW_DATES = ('date', 'accounting_date', 'tax_invoice_date')
+ TOKEN_PATTERN = re.compile(r'(?:(w[1-9][0-9]*)\.)?([A-Za-z0-9_-]{43})')
+ PERIOD_PATTERN = re.compile(r'[0-9]{4}-(?:0[1-9]|1[0-2])')
+
+@@ -429,18 +435,21 @@
+         revision = intake_digest(json.dumps(values, ensure_ascii=True, separators=(',', ':')))
+         return book, sheet_id, index, values, revision, checked(values[len(META) + EDIT.index('reviewed')])
+
+-    def _intake_review_snapshot(self, entry, row):
++    def _intake_review_snapshot(self, target, entry, row, staff):
+         from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, LABELS, META, NUMBERS
+
++        review_fields = INTAKE_REVIEW_FIELDS + (INTAKE_ACCOUNTING_REVIEW_FIELDS if staff else ())
+         columns = [{
+             'key': field,
+             'label': LABELS[field],
+-            'kind': 'number' if field in NUMBERS else 'date' if field == 'date' else 'text',
+-        } for field in INTAKE_REVIEW_FIELDS]
++            'kind': 'number' if field in NUMBERS else 'date' if field in INTAKE_REVIEW_DATES else 'text',
++            'section': 'accounting' if field in INTAKE_ACCOUNTING_REVIEW_FIELDS else 'ocr',
++        } for field in review_fields]
+         return {
+             'revision': row[4],
+             'fields': columns,
+-            'values': {field: row[3][len(META) + EDIT.index(field)] for field in INTAKE_REVIEW_FIELDS},
++            'values': {field: row[3][len(META) + EDIT.index(field)] for field in review_fields},
++            'editable': target._intake_open() and not entry.move_id,
+             'reviewed': row[5],
+             'issue': entry.sheet_issue or entry.detail_issue or '',
+             'source_text': '\n'.join(
+@@ -450,7 +459,7 @@
+             )[:12000],
+         }
+
+-    def _intake_patch_review(self, target, entry, data):
++    def _intake_patch_review(self, target, entry, data, staff):
+         from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, META, column
+
+         if not target._intake_open() or entry.move_id:
+@@ -463,7 +472,8 @@
+             raise UserError(_('ข้อมูลในชีตเปลี่ยนแล้ว กรุณาเปิดรายการใหม่ก่อนบันทึก'))
+         changes = data.get('changes')
+         reviewed = data.get('reviewed')
+-        if (not isinstance(changes, dict) or set(changes) - set(INTAKE_REVIEW_FIELDS)
++        allowed_fields = INTAKE_REVIEW_FIELDS + (INTAKE_ACCOUNTING_REVIEW_FIELDS if staff else ())
++        if (not isinstance(changes, dict) or set(changes) - set(allowed_fields)
+                 or type(reviewed) is not bool
+                 or any(type(value) not in (str, int, float) or len(str(value)) > 1000
+                        for value in changes.values())):
+@@ -499,7 +509,7 @@
+         }).execute()
+         target._intake_record_review(entry.batch_id)
+         target.env.ref('adt_company_drive_accounting.cron_complete_sheet_review').sudo()._trigger()
+-        return self._intake_review_snapshot(entry, self._intake_review_row(entry))
++        return self._intake_review_snapshot(target, entry, self._intake_review_row(entry), staff)
+
+     @http.route(INTAKE_API + '/review', type='http', auth='public', methods=['GET'])
+     def intake_review_list(self, after='0'):
+@@ -526,6 +536,7 @@
+         from googleapiclient.errors import HttpError
+
+         write = request.httprequest.method == 'POST'
++        staff = request.httprequest.headers.get('X-Intake-Mode') == 'staff'
+         if write and request.httprequest.headers.get('X-Intake-Request') != 'review':
+             return self._intake_denied()
+         target = self._intake_session_target(lock=write)
+@@ -537,12 +548,12 @@
+             return self._intake_error(_('ไม่พบรายการในงานนี้'), 404)
+         try:
+             if not write:
+-                result = self._intake_review_snapshot(entry, self._intake_review_row(entry))
++                result = self._intake_review_snapshot(target, entry, self._intake_review_row(entry), staff)
+             else:
+                 data = request.httprequest.get_json(silent=True)
+                 if not isinstance(data, dict):
+                     return self._intake_error(_('รูปแบบข้อมูลตรวจรายการไม่ถูกต้อง'), 400)
+-                result = self._intake_patch_review(target, entry, data)
++                result = self._intake_patch_review(target, entry, data, staff)
+             return self._intake_response(result)
+         except (UserError, ValueError) as error:
+             return self._intake_error(str(error), 409)

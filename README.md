@@ -3,7 +3,21 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.8`
+**Current frontend version:** `0.1.9`
+
+### Version 0.1.9 — Sheet review in Excel Import
+
+- Open a Billing job at `/excel-import?job=<id>` and select a document to read
+  its current Review row. Accounting managers can switch between OCR and
+  accounting, edit the row and save both sets of changes together.
+- Saves use the existing `adt_th_api` review endpoint and schedule Billing's
+  Sheet synchronization. A stale row revision is rejected. Submitted jobs
+  require reopening before editing, and entries linked to a move remain locked.
+- Apply `odoo-addons/patches/billing-sheet-review.patch` to the Odoo addon tree
+  after the 0.1.8 Billing login patch to enable the accounting fields.
+- Apply `odoo-addons/patches/billing-sheet-discovery.patch` to expose the current
+  monthly workbook and its Odoo sync status. Excel Import refreshes the Billing
+  workspace automatically, including when its workbook is created in Odoo.
 
 ### Version 0.1.8
 
