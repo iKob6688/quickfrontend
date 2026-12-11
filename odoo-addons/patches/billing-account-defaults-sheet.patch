@@ -1,0 +1,64 @@
+--- a/adt_billing_portal_accounts/models/defaults.py
++++ b/adt_billing_portal_accounts/models/defaults.py
+@@ -64,17 +64,21 @@
+             if all(selected.values()):
+                 result[category] = selected
+         internal(self.sudo()).write({'portal_account_defaults': result})
++        batches = self.batch_ids.filtered(lambda batch: batch.sheet_first and batch.state in (
++            'scanning', 'indexing', 'running', 'review',
++        ) and not batch.purged_at and not batch.closed_at)
++        for batch in batches.sorted('id'):
++            self.env.cr.execute('SELECT id FROM company_drive_batch WHERE id = %s FOR UPDATE', [batch.id])
++            batch.invalidate_recordset()
++            if not batch.document_ids:
++                batch._set_portal_account_snapshot(result)
+
+     def _queue_sync(self):
+         self.ensure_one()
+         existing = self.batch_ids
+         batch = super()._queue_sync()
+         if batch and batch not in existing and self.portal_account_defaults:
+-            vals = {'portal_account_snapshot': self.portal_account_defaults}
+-            for category, row in self.portal_account_defaults.items():
+-                vals[category + '_journal_id'] = row['journal']
+-                vals[category + '_account_id'] = row['credit' if category == 'sale' else 'debit']
+-            internal(batch).write(vals)
++            batch._set_portal_account_snapshot(self.portal_account_defaults)
+         return batch
+
+
+@@ -93,6 +97,21 @@
+         if 'portal_account_snapshot' in vals and not trusted(self.env):
+             raise AccessError(_('Accounting defaults are recorded when the scan starts.'))
+         return super().write(vals)
++
++    def _set_portal_account_snapshot(self, settings):
++        self.ensure_one()
++        values = {'portal_account_snapshot': settings}
++        removed = set(self.portal_account_snapshot or {}) - settings.keys()
++        if removed:
++            defaults = self.company_id._native_drive_defaults()
++            for category in removed:
++                for suffix in ('journal_id', 'account_id'):
++                    field = '%s_%s' % (category, suffix)
++                    values[field] = defaults.get(field) or False
++        for category, row in settings.items():
++            values[category + '_journal_id'] = row['journal']
++            values[category + '_account_id'] = row['credit' if category == 'sale' else 'debit']
++        internal(self).write(values)
+
+     def _sync_complete_sheet(self):
+         self.ensure_one()
+@@ -180,8 +199,10 @@
+         if setup:
+             journal, main, control = self._portal_review_accounts(setup)
+             values[EDIT.index('journal_code')] = self.journal_code or journal.code or ''
+-            values[EDIT.index('account_code')] = main.code or ''
+-            values[EDIT.index('offset_code')] = control.code or ''
++            values[EDIT.index('account_code')] = (
++                '%s | %s' % (main.drive_csv_code or main.code, main.name) if main else ''
++            )
++            values[EDIT.index('offset_code')] = control.drive_csv_code or control.code or ''
+         return values
+
+     def _prepare_booking_values(self):

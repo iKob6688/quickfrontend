@@ -28,6 +28,9 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
 - Apply `odoo-addons/patches/billing-full-company-coa.patch` to list the
   selected company's active chart on both sides of the Billing defaults form.
   Native posting checks still apply to each document type.
+- Apply `odoo-addons/patches/billing-account-defaults-sheet.patch` after the
+  full COA patch. Saving accounting defaults refreshes batches that were
+  created with an empty workbook and have no indexed documents yet.
 
 ### Version 0.1.10
 
