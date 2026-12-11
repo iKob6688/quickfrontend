@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { billingIntakeRequest, IntakeError } from './billingIntakeApi'
 
-type Options = { companies: { id: number; name: string }[]; period: string; current_company_id?: number | false }
+type Options = { companies: { id: number; name: string }[]; period: string; current_company_id?: number | false; can_manage?: boolean }
 
 export function BillingWorkspacePicker({ onOpen, selected, currentWorkspace }: {
   onOpen: (workspaceId: number) => void
@@ -68,12 +68,13 @@ export function BillingWorkspacePicker({ onOpen, selected, currentWorkspace }: {
               {options.data.companies.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
-          <label>
+          {options.data.can_manage !== false && <label>
             งวดบัญชี
             <input className="form-control" type="month" name="period" required defaultValue={options.data.period}
               disabled={open.isPending} />
-          </label>
-          <Button type="submit" isLoading={open.isPending}>เปิดหรือสร้างงวดงาน</Button>
+          </label>}
+          {options.data.can_manage !== false &&
+            <Button type="submit" isLoading={open.isPending}>เปิดหรือสร้างงวดงาน</Button>}
           {open.error && <p className="sm:col-span-3" role="alert">{open.error.message}</p>}
           {!!recent.data?.workspaces?.length && (
             <label className="sm:col-span-3">
@@ -82,7 +83,8 @@ export function BillingWorkspacePicker({ onOpen, selected, currentWorkspace }: {
                 disabled={open.isPending} onChange={(event) => {
                   const id = Number(event.target.value)
                   const workspace = recent.data.workspaces.find((item) => item.id === id)
-                  if (workspace) open.mutate({ company_id: Number(companyId), period: workspace.period })
+                  if (workspace && options.data.can_manage === false) onOpen(workspace.id)
+                  else if (workspace) open.mutate({ company_id: Number(companyId), period: workspace.period })
                 }}>
                 <option value="">เลือกงวดเดิม</option>
                 {recent.data.workspaces.map(({ id, period }) => <option key={id} value={id}>{period}</option>)}

@@ -33,6 +33,7 @@ type Job = {
   can_submit?: boolean
   submitted_at?: string | false
   can_reopen?: boolean
+  can_manage?: boolean
 }
 
 type UploadItem = { id: string; file: File; state: 'ready' | 'sending' | 'accepted' | 'failed'; message?: string }
@@ -241,7 +242,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
               <BillingAccountingCard jobId={String(job.id)} staff={staff} sheetExists={Boolean(job.sheet_exists)}
                 onChange={() => queryClient.invalidateQueries({ queryKey })} />
             )}
-            {!submitted && (
+            {!submitted && job.can_manage !== false && (
               <Card className="biq-card" header={<h2>อัปโหลดเอกสาร</h2>}>
                 {job.can_upload ? (
                   <form className="biq-upload" onSubmit={submit}>
@@ -297,15 +298,6 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
               <>
                 <BillingReviewCard jobId={String(job.id)} staff={staff} editable={!submitted}
                   onChange={() => queryClient.invalidateQueries({ queryKey })} />
-                {staff && job.sheet_exists && (
-                  <BillingLedgerCard jobId={String(job.id)} company={job.company} period={job.period}
-                    onChange={async () => {
-                      await Promise.all([
-                        queryClient.invalidateQueries({ queryKey }),
-                        queryClient.invalidateQueries({ queryKey: ['billing-review', staff, String(job.id)] }),
-                      ])
-                    }} />
-                )}
                 {!submitted && (
                   <section className="biq-handoff" aria-label="ส่งงานให้ Billing">
                     <p>{job.can_submit ? 'รายการพร้อมส่งให้ Billing' : 'ตรวจรายการให้ครบและรอ Billing อ่านผลจากชีตก่อนส่งงาน'}</p>
@@ -315,6 +307,15 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                   </section>
                 )}
               </>
+            )}
+            {staff && job.sheet_exists && (
+              <BillingLedgerCard jobId={String(job.id)} company={job.company} period={job.period}
+                onChange={async () => {
+                  await Promise.all([
+                    queryClient.invalidateQueries({ queryKey }),
+                    queryClient.invalidateQueries({ queryKey: ['billing-review', staff, String(job.id)] }),
+                  ])
+                }} />
             )}
           </>
         )}
