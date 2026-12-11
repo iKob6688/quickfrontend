@@ -7,8 +7,10 @@ import { billingIntakeRequest } from './billingIntakeApi'
 type Cell = string | number | boolean
 type Section = 'ocr' | 'accounting'
 type Column = { key: string; label: string; kind: 'text' | 'number' | 'date'; section?: Section }
-type Entry = { id: number; filename: string; category: string; label: string; reviewed: boolean }
+type Entry = { id: number; filename: string; category: string; label: string; reviewed: boolean; selectable?: boolean }
 type Queue = { rows: Entry[]; next: number | null }
+type BulkReview = { scope: 'period' } | { scope: 'selected'; ids: number[] }
+type BulkResult = { updated: number; unchanged: number; issues: { id: number; label: string; message: string }[] }
 type Review = {
   revision: string
   fields: Column[]
@@ -44,7 +46,7 @@ function reviewRequest<T>(staff: boolean, jobId: string, path: string, data?: ob
   }, staff)
 }
 
-function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, loading, section, setSection }: {
+function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, loading, section, setSection, onDirtyChange }: {
   jobId: string
   staff: boolean
   entry: Entry
@@ -55,10 +57,15 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
   loading: boolean
   section: Section
   setSection: (section: Section) => void
+  onDirtyChange: (dirty: boolean) => void
 }) {
   const [changes, setChanges] = useState<Record<string, Cell>>({})
   const [reviewed, setReviewed] = useState(review.reviewed)
   const dirty = Object.keys(changes).length > 0 || reviewed !== review.reviewed
+  useEffect(() => {
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
   const save = useMutation({
     mutationFn: () => reviewRequest<Review>(staff, jobId, `/${entry.id}`, {
       revision: review.revision, changes, reviewed,
@@ -164,6 +171,8 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
   const [section, setSection] = useState<Section>('ocr')
   const [cursor, setCursor] = useState(0)
   const [savedId, setSavedId] = useState<number | null>(null)
+  const [checkedIds, setCheckedIds] = useState<number[]>([])
+  const [formDirty, setFormDirty] = useState(false)
   const detailTitle = useRef<HTMLHeadingElement>(null)
   const entryButton = useRef<HTMLButtonElement>(null)
   const [active, setActive] = useState<Entry | null>(null)
@@ -182,6 +191,18 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
+  const bulk = useMutation({
+    mutationFn: (data: BulkReview) => reviewRequest<BulkResult>(staff, jobId, '/bulk', data),
+    onSuccess: async (result) => {
+      setCheckedIds(result.issues.map(({ id }) => id))
+      setSavedId(null)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['billing-review', staff, jobId] }),
+        queryClient.invalidateQueries({ queryKey: ['billing-ledger', jobId] }),
+        onChange(),
+      ])
+    },
+  })
 
   useEffect(() => {
     if (active) detailTitle.current?.focus()
@@ -194,18 +215,73 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
   }
 
   const selected = queue.data?.rows.find((entry) => entry.id === active?.id) ?? active
+  const bulkReady = staff && editable && !!queue.data?.rows.length
+  const bulkDisabled = formDirty || bulk.isPending || !!queue.error
+  const pageIds = queue.data?.rows.filter((row) => row.selectable && !row.reviewed).map(({ id }) => id) ?? []
+
+  function toggle(ids: number[], select: boolean) {
+    setCheckedIds((current) => select
+      ? [...new Set([...current, ...ids])]
+      : current.filter((id) => !ids.includes(id)))
+  }
+
+  function approve(scope: BulkReview['scope']) {
+    if (bulkDisabled) return
+    const message = scope === 'period'
+      ? 'ยืนยันแถวที่พร้อมตรวจในชีตของงวดนี้ทั้งหมดหรือไม่?'
+      : `ยืนยัน ${checkedIds.length} รายการที่เลือกหรือไม่?`
+    if (window.confirm(message)) bulk.mutate(scope === 'period' ? { scope } : { scope, ids: checkedIds })
+  }
 
   return (
     <Card className="biq-card" header={<h2>{editable ? 'ตรวจรายการจากชีต' : 'รายการที่ส่งแล้ว'}</h2>}>
       {queue.isPending && <p role="status">กำลังโหลดรายการ OCR…</p>}
       {queue.error && <p className="biq-notice biq-error" role="alert">{queue.error.message}</p>}
       {queue.data?.rows.length === 0 && <p className="biq-empty">รายการจะปรากฏหลังจาก OCR และซิงก์ชีตเสร็จ</p>}
+      {bulkReady && (
+        <div className="biq-notice mb-3">
+          <div className="biq-review-actions">
+            <span>เลือกแล้ว {checkedIds.length} รายการ</span>
+            <div className="biq-review-modes">
+              <Button size="sm" variant="secondary" disabled={bulkDisabled || !checkedIds.length}
+                onClick={() => approve('selected')}>ยืนยันรายการที่เลือก</Button>
+              <Button size="sm" variant="secondary" disabled={bulkDisabled}
+                onClick={() => approve('period')}>ยืนยัน Review ทั้งงวด</Button>
+            </div>
+          </div>
+          {formDirty && <p className="mb-0">บันทึกการแก้ไขรายการที่เปิดอยู่ก่อนยืนยันหลายรายการ</p>}
+          {bulk.isPending && <p className="mb-0" role="status">กำลังตรวจและยืนยันแถวในชีต…</p>}
+        </div>
+      )}
+      {bulk.error && <p className="biq-notice biq-error" role="alert">{bulk.error.message}</p>}
+      {bulk.data && (
+        <div className="biq-notice mb-3" role="status">
+          ยืนยันเพิ่ม {bulk.data.updated} รายการ · ยืนยันไว้แล้ว {bulk.data.unchanged} รายการ · ต้องตรวจอีก {bulk.data.issues.length} รายการ
+          {!!bulk.data.issues.length && <ul className="mb-0">
+            {bulk.data.issues.slice(0, 12).map(({ id, label, message }) => <li key={id}>{label} — {message}</li>)}
+          </ul>}
+        </div>
+      )}
       {!!queue.data?.rows.length && (
         <div className={`biq-review ${active ? 'biq-review-open' : ''}`}>
           <div className="biq-queue">
+            {bulkReady && !!pageIds.length && (
+              <label className="d-flex gap-2 mb-2">
+                <input type="checkbox" disabled={bulk.isPending}
+                  checked={pageIds.every((id) => checkedIds.includes(id))}
+                  onChange={(event) => toggle(pageIds, event.target.checked)} />
+                เลือกรายการในหน้านี้
+              </label>
+            )}
             <ul aria-label="รายการเอกสาร">
               {queue.data.rows.map((entry) => (
-                <li key={entry.id}>
+                <li key={entry.id} className={bulkReady ? 'biq-selectable-entry' : undefined}>
+                  {bulkReady && (
+                    <input type="checkbox" aria-label={`เลือก ${entry.label || entry.filename}`}
+                      disabled={bulk.isPending || !entry.selectable || entry.reviewed}
+                      checked={checkedIds.includes(entry.id)}
+                      onChange={(event) => toggle([entry.id], event.target.checked)} />
+                  )}
                   <button type="button" className="biq-entry" aria-pressed={active?.id === entry.id}
                     onClick={(event) => {
                       entryButton.current = event.currentTarget
@@ -250,8 +326,8 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
               {detail.data && (
                 <ReviewForm key={`${selected.id}:${detail.data.revision}`} jobId={jobId} staff={staff}
                   entry={selected} review={detail.data} editable={editable && detail.data.editable !== false}
-                  refresh={refresh} reload={() => { setSavedId(null); void detail.refetch() }} loading={detail.isFetching}
-                  section={section} setSection={setSection} />
+                  refresh={refresh} reload={() => { setSavedId(null); void detail.refetch() }} loading={detail.isFetching || bulk.isPending}
+                  section={section} setSection={setSection} onDirtyChange={setFormDirty} />
               )}
             </section>
           )}

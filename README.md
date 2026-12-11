@@ -3,7 +3,15 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.14`
+**Current frontend version:** `0.1.15`
+
+### Version 0.1.15
+
+- Accounting managers can mark selected rows or a full period reviewed from
+  Excel Import. Billing validates each row from the current Sheet before
+  writing its Reviewed flag and reports rows that still need correction.
+- Apply `odoo-addons/patches/billing-bulk-review.patch` after the web session
+  patch and rebuild the linked-job React bundle.
 
 ### Version 0.1.14
 

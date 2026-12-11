@@ -1,0 +1,203 @@
+--- a/adt_th_api/controllers/api_billing.py
++++ b/adt_th_api/controllers/api_billing.py
+@@ -3,6 +3,7 @@
+ import logging
+ import re
+ import secrets
++from collections import defaultdict
+ from urllib.parse import urlencode, urlsplit
+
+ from markupsafe import Markup
+@@ -425,26 +426,47 @@
+             return self._intake_error(_('ระบบจัดเก็บเอกสารขัดข้อง กรุณาลองอีกครั้ง'), 503)
+         return self._intake_response(self._intake_snapshot_for_request(target))
+
++    def _intake_index_review_rows(self, book, sheet_id, render='UNFORMATTED_VALUE'):
++        from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, META, column
++
++        options = {'dateTimeRenderOption': 'FORMATTED_STRING'} if render == 'UNFORMATTED_VALUE' else {}
++        table = book.values().get(
++            spreadsheetId=sheet_id, range="'Review'!A2:%s" % column(len(META) + len(EDIT)),
++            valueRenderOption=render, **options,
++        ).execute().get('values', [])
++        rows = defaultdict(list)
++        for number, values in enumerate(table, 2):
++            if values and values[0] not in ('', None):
++                rows[str(values[0])].append((number, values))
++        return rows
++
++    def _intake_find_review_row(self, entry, rows):
++        from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, META
++
++        expected = [str(value) for value in entry._review_meta()[:7]]
++        matches = rows.get(expected[0], ())
++        if len(matches) != 1 or [str(value) for value in matches[0][1][:7]] != expected:
++            raise UserError(_('แถวตรวจสอบยังไม่พร้อมหรือข้อมูลแถวเปลี่ยน กรุณาซิงก์จาก Billing'))
++        number, values = matches[0]
++        width = len(META) + len(EDIT)
++        return number, (values + [''] * width)[:width]
++
+     def _intake_review_row(self, entry):
+-        from odoo.addons.adt_company_drive_accounting.models.sheet_review import (
+-            EDIT, META, checked, column, sheets,
+-        )
++        from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, META, checked, sheets
+
+         book = sheets(entry.env).spreadsheets()
+         sheet_id = entry.batch_id.sheet_id
+-        table = book.values().get(
+-            spreadsheetId=sheet_id, range="'Review'!A2:%s" % column(len(META) + len(EDIT)),
+-            valueRenderOption='UNFORMATTED_VALUE', dateTimeRenderOption='FORMATTED_STRING',
+-        ).execute().get('values', [])
+-        expected = entry._review_meta()[:7]
+-        matches = [(index, values) for index, values in enumerate(table, 2)
+-                   if values and str(values[0]) == str(expected[0])]
+-        if len(matches) != 1 or [str(value) for value in matches[0][1][:7]] != [str(value) for value in expected]:
+-            raise UserError(_('แถวตรวจสอบยังไม่พร้อมหรือข้อมูลแถวเปลี่ยน กรุณาซิงก์จาก Billing'))
+-        index, values = matches[0]
+-        values = (values + [''] * (len(META) + len(EDIT)))[:len(META) + len(EDIT)]
++        number, values = self._intake_find_review_row(entry, self._intake_index_review_rows(book, sheet_id))
+         revision = intake_digest(json.dumps(values, ensure_ascii=True, separators=(',', ':')))
+-        return book, sheet_id, index, values, revision, checked(values[len(META) + EDIT.index('reviewed')])
++        return book, sheet_id, number, values, revision, checked(values[len(META) + EDIT.index('reviewed')])
++
++    def _intake_validate_review_values(self, entry, values, formulas, row_number):
++        # Validate with Billing's parser and leave persistence to the Sheet sync.
++        savepoint = entry.env.cr.savepoint()
++        try:
++            entry._import_review_row(values, formulas, row_number)
++        finally:
++            savepoint.close(rollback=True)
+
+     def _intake_review_snapshot(self, target, entry, row, staff):
+         from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, LABELS, META, NUMBERS
+@@ -505,12 +527,7 @@
+         for field, value in updates.items():
+             formulas[EDIT.index(field)] = value
+
+-        # Use the native Billing Sheet parser without committing a parallel ORM edit.
+-        savepoint = target.env.cr.savepoint()
+-        try:
+-            entry._import_review_row(review_values, formulas, row_number)
+-        finally:
+-            savepoint.close(rollback=True)
++        self._intake_validate_review_values(entry, review_values, formulas, row_number)
+         book.values().batchUpdate(spreadsheetId=sheet_id, body={
+             'valueInputOption': 'RAW',
+             'data': [{
+@@ -536,9 +553,115 @@
+                 'id': entry.id, 'filename': entry.document_id.filename,
+                 'category': entry.document_id.category, 'label': entry.number or '',
+                 'reviewed': bool(entry.reviewed),
++                'selectable': not entry.move_id and not entry.is_placeholder and not entry.batch_id.purged_at
++                              and not entry.batch_id.closed_at,
+             } for entry in result[:20]],
+             'next': result[19].id if len(result) > 20 else None,
+         })
++
++    def _intake_bulk_review_sheet(self, book, sheet_id, entries, result):
++        from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, META, checked, column
++
++        column_index = len(META) + EDIT.index('reviewed')
++        rows = self._intake_index_review_rows(book, sheet_id)
++        formulas = self._intake_index_review_rows(book, sheet_id, 'FORMULA')
++        ready = []
++        for entry in entries:
++            try:
++                if entry.move_id or entry.is_placeholder or entry.batch_id.purged_at or entry.batch_id.closed_at:
++                    raise UserError(_('รายการนี้ยังไม่พร้อมตรวจหรือถูกล็อกแล้ว'))
++                issue = entry.sheet_issue or entry.detail_issue or entry.document_id.routing_issue
++                if issue or entry.document_id.source_changed or entry.review_rejected:
++                    raise UserError(issue or _('ตรวจข้อมูลและต้นฉบับของแถวนี้ก่อนยืนยัน'))
++                number, row = self._intake_find_review_row(entry, rows)
++                if checked(row[column_index]):
++                    result['unchanged'] += 1
++                    continue
++                formula_number, formula_row = self._intake_find_review_row(entry, formulas)
++                if number != formula_number:
++                    raise UserError(_('ตำแหน่งแถวเปลี่ยน กรุณาลองใหม่'))
++                values, edits = row[len(META):], formula_row[len(META):]
++                values[EDIT.index('reviewed')] = edits[EDIT.index('reviewed')] = True
++                self._intake_validate_review_values(entry, values, edits, number)
++                ready.append((entry, number, row))
++            except (UserError, ValidationError, ValueError, TypeError) as error:
++                result['issues'].append({'id': entry.id, 'label': entry.number or entry.document_id.filename,
++                                         'message': str(error)})
++        if not ready:
++            return
++        current = self._intake_index_review_rows(book, sheet_id)
++        updates = []
++        for entry, number, original in ready:
++            try:
++                if self._intake_find_review_row(entry, current) != (number, original):
++                    raise UserError(_('ข้อมูลในชีตเปลี่ยนแล้ว กรุณาตรวจและลองใหม่'))
++                updates.append({'range': "'Review'!%s%s" % (column(column_index + 1), number), 'values': [[True]]})
++            except UserError as error:
++                result['issues'].append({'id': entry.id, 'label': entry.number or entry.document_id.filename,
++                                         'message': str(error)})
++        if updates:
++            book.values().batchUpdate(spreadsheetId=sheet_id, body={
++                'valueInputOption': 'RAW', 'data': updates,
++            }).execute()
++            result['updated'] += len(updates)
++
++    @http.route([INTAKE_API + '/review/bulk', INTAKE_WEB + '/review/bulk'], type='http', auth='public',
++                methods=['POST'], csrf=False)
++    def intake_review_bulk(self):
++        from google.auth.exceptions import GoogleAuthError
++        from googleapiclient.errors import HttpError
++        from odoo.addons.adt_company_drive_accounting.models.sheet_review import sheets
++
++        if (request.httprequest.headers.get('X-Intake-Mode') != 'staff'
++                or request.httprequest.headers.get('X-Intake-Request') != 'review'):
++            return self._intake_denied()
++        target = self._intake_staff_target(lock=True)
++        if not target:
++            return self._intake_denied()
++        if not target._intake_open():
++            return self._intake_error(_('งานนี้ปิดรับการตรวจแล้ว'), 409)
++        data = request.httprequest.get_json(silent=True)
++        if not isinstance(data, dict) or data.get('scope') not in ('selected', 'period'):
++            return self._intake_error(_('ขอบเขตการยืนยันไม่ถูกต้อง'), 400)
++        entries, domain = target._intake_review_entries()
++        if data['scope'] == 'selected':
++            ids = data.get('ids')
++            if not isinstance(ids, list) or not ids or any(type(value) is not int or value <= 0 for value in ids):
++                return self._intake_error(_('กรุณาเลือกรายการที่จะยืนยัน'), 400)
++            entries = entries.search(domain + [('id', 'in', ids)], order='id')
++            if set(entries.ids) != set(ids):
++                return self._intake_error(_('บางรายการไม่อยู่ในงวดที่เลือก กรุณาโหลดรายการใหม่'), 409)
++        else:
++            entries = entries.search(domain + [
++                ('move_id', '=', False), ('is_placeholder', '=', False),
++                ('batch_id.purged_at', '=', False), ('batch_id.closed_at', '=', False),
++            ], order='id')
++        target.env.cr.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', [
++            'complete-sheet:%s:%s' % (target.company_id.id, target.period),
++        ])
++        result = {'updated': 0, 'unchanged': 0, 'issues': []}
++        try:
++            book = sheets(target.env).spreadsheets()
++        except (GoogleAuthError, HttpError):
++            return self._intake_error(_('เชื่อม Google Sheet ของงานไม่ได้ กรุณาลองใหม่'), 503)
++        for sheet_id, lines in entries.grouped(lambda entry: entry.batch_id.sheet_id).items():
++            updated_before = result['updated']
++            partial = {'updated': 0, 'unchanged': 0, 'issues': []}
++            try:
++                self._intake_bulk_review_sheet(book, sheet_id, lines, partial)
++                result['updated'] += partial['updated']
++                result['unchanged'] += partial['unchanged']
++                result['issues'].extend(partial['issues'])
++            except (GoogleAuthError, HttpError):
++                result['issues'].extend({
++                    'id': entry.id, 'label': entry.number or entry.document_id.filename,
++                    'message': _('เชื่อม Google Sheet ของรายการไม่ได้ กรุณาลองใหม่'),
++                } for entry in lines)
++            if result['updated'] > updated_before:
++                target._intake_record_review(lines[0].batch_id)
++        if result['updated']:
++            target.env.ref('adt_company_drive_accounting.cron_complete_sheet_review').sudo()._trigger()
++        return self._intake_response(result)
+
+     @http.route([INTAKE_API + '/review/<int:entry_id>', INTAKE_WEB + '/review/<int:entry_id>'], type='http', auth='public',
+                 methods=['GET', 'POST'], csrf=False)

@@ -101,6 +101,7 @@
 .biq-review { display: grid; align-items: start; gap: 1rem; }
 .biq-review-open { grid-template-columns: minmax(15rem, 1fr) minmax(0, 1.8fr); }
 .biq-queue ul { display: grid; gap: .4rem; max-height: 29rem; overflow-y: auto; padding: .25rem; margin: -.25rem; list-style: none; }
+.biq-selectable-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .5rem; }
 .biq-entry {
   width: 100%;
   display: grid;
