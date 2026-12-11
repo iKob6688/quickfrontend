@@ -3,7 +3,15 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.11`
+**Current frontend version:** `0.1.12`
+
+### Version 0.1.12
+
+- Excel Import accepts multiple documents per selection and shows the upload
+  result for each file. Retrying sends the files still waiting or failed.
+- Apply `odoo-addons/patches/billing-multi-file-upload.patch` after the
+  Sheet visibility patch. Billing accepts files while OCR is running and
+  queues another scan through its existing workspace worker.
 
 ### Version 0.1.11
 

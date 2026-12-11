@@ -1,0 +1,51 @@
+--- a/adt_company_drive_accounting/models/workspace.py
++++ b/adt_company_drive_accounting/models/workspace.py
+@@ -352,6 +352,8 @@
+         ]
+
+     def _intake_can_submit(self):
++        if self.sync_requested:
++            return False
+         documents = self.batch_ids.document_ids.filtered(lambda item: item.category in ('sale', 'purchase', 'expense'))
+         entries, domain = self._intake_review_entries()
+         params = self.env['ir.config_parameter'].sudo()
+@@ -522,7 +524,7 @@
+         documents = self.batch_ids.document_ids
+         sheet = self._intake_current_sheet()
+         has_sheet = bool(sheet)
+-        staged = len(self._intake_staged_sources()) if not has_sheet else 0
++        staged = len(set(self._intake_staged_sources()) - set(documents.mapped('file_id')))
+         labels = dict(self._fields['state']._description_selection(self.env))
+         return {
+             'id': self._intake_id(), 'name': self.display_name,
+@@ -552,8 +554,6 @@
+
+     def _intake_upload(self, category, upload):
+         has_sheet = self._intake_has_sheet()
+-        if self.batch_ids.filtered(lambda batch: batch.state in ACTIVE):
+-            raise UserError(_('กำลังซิงค์เอกสาร กรุณารอให้รอบนี้เสร็จก่อนอัปโหลดเพิ่ม'))
+         max_size = int(self.env['ir.config_parameter'].sudo().get_param(
+             'adt_quick_acc_internal_info.chonlatee_document_max_bytes', 50 * 1024 * 1024,
+         ))
+@@ -584,14 +584,17 @@
+             file_id = existing[0]['id']
+         else:
+             file_id = google.upload_file_to_drive_service(service, payload, filename, folder, mimetype=mime)
+-        if has_sheet:
+-            self._queue_sync()
+-        else:
+-            staged = set(self._intake_staged_sources())
++        staged = set(self._intake_staged_sources())
++        if file_id not in staged:
+             staged.add(file_id)
+             self.env['ir.config_parameter'].sudo().set_param(
+                 self._intake_staged_sources_key(), json.dumps(sorted(staged)),
+             )
++        if has_sheet:
++            if self.batch_ids.filtered(lambda batch: batch.state in ACTIVE):
++                internal(self.sudo()).write({'sync_requested': True, 'sync_user_id': self.env.user.id})
++            else:
++                self._queue_sync()
+
+     def _queue_sync(self):
+         self.ensure_one()

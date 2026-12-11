@@ -34,6 +34,9 @@ type Job = {
   can_reopen?: boolean
 }
 
+type UploadItem = { id: string; file: File; state: 'ready' | 'sending' | 'accepted' | 'failed'; message?: string }
+const uploadLabels = { ready: 'รอส่ง', sending: 'กำลังส่ง', accepted: 'รับไฟล์แล้ว', failed: 'ส่งไม่สำเร็จ' }
+
 export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string }) {
   const staff = !!staffWorkspace
   const location = useLocation()
@@ -44,8 +47,9 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
   const [queryKey] = useState(() => ['billing-intake', crypto.randomUUID()])
   const [reopenRequested, setReopenRequested] = useState(false)
   const [category, setCategory] = useState('')
-  const [file, setFile] = useState<File | null>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
+  const [files, setFiles] = useState<UploadItem[]>([])
+  const remaining = files.filter(({ state }) => state === 'ready' || state === 'failed')
+  const received = files.filter(({ state }) => state === 'accepted').length
 
   const jobQuery = useQuery({
     queryKey,
@@ -70,27 +74,41 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
   })
 
   const upload = useMutation({
-    mutationFn: async (body: FormData) => {
-      return billingIntakeRequest<Job>('upload', {
-        method: 'POST',
-        headers: { 'X-Intake-Request': 'upload', 'X-Intake-Job': jobId.current },
-        data: body,
-      }, staff)
+    mutationFn: async (items: UploadItem[]) => {
+      for (const item of items) {
+        updateFile(item.id, 'sending')
+        const body = new FormData()
+        body.append('category', category)
+        body.append('document', item.file)
+        try {
+          await billingIntakeRequest<Job>('upload', {
+            method: 'POST',
+            headers: { 'X-Intake-Request': 'upload', 'X-Intake-Job': jobId.current },
+            data: body,
+          }, staff)
+          updateFile(item.id, 'accepted')
+        } catch (error) {
+          updateFile(item.id, 'failed', error instanceof Error ? error.message : 'ส่งไฟล์ไม่สำเร็จ')
+          if (error instanceof IntakeError && [401, 403, 409].includes(error.status)) break
+        }
+      }
     },
-    onSuccess: async () => {
-      setFile(null)
-      if (fileInput.current) fileInput.current.value = ''
+    onSettled: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey }),
         queryClient.invalidateQueries({ queryKey: ['billing-accounting', staff, jobId.current] }),
       ])
     },
-    onError: (error) => {
-      if (error instanceof IntakeError && [401, 409].includes(error.status)) {
-        void queryClient.invalidateQueries({ queryKey })
-      }
-    },
   })
+
+  function updateFile(id: string, state: UploadItem['state'], message?: string) {
+    setFiles((current) => current.map((item) => item.id === id ? { ...item, state, message } : item))
+  }
+
+  function selectFiles(selected: File[]) {
+    const additions = selected.map((file): UploadItem => ({ id: crypto.randomUUID(), file, state: 'ready' }))
+    setFiles((current) => [...current, ...additions])
+  }
 
   const handoff = useMutation({
     mutationFn: () => billingIntakeRequest<Job>('submit', {
@@ -116,11 +134,8 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!file || !category || upload.isPending) return
-    const body = new FormData()
-    body.append('category', category)
-    body.append('document', file)
-    upload.mutate(body)
+    if (!remaining.length || !category || upload.isPending) return
+    upload.mutate(remaining)
   }
 
   const job = jobQuery.data
@@ -230,7 +245,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                 {job.can_upload ? (
                   <form className="biq-upload" onSubmit={submit}>
                     <label>
-                      ประเภทเอกสาร
+                      ประเภทเอกสารสำหรับไฟล์ที่ส่ง
                       <select className="form-select" value={category} disabled={upload.isPending}
                         onChange={(event) => setCategory(event.target.value)} required>
                         <option value="">เลือกประเภทเอกสาร</option>
@@ -239,18 +254,39 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                         <option value="expense">ค่าใช้จ่าย</option>
                       </select>
                     </label>
-                    <ExcelFileDropzone accept=".pdf,.jpg,.jpeg,.png" help="PDF, JPG หรือ PNG"
-                      label="เลือกไฟล์เอกสาร" inputRef={fileInput} disabled={upload.isPending}
-                      onSelect={(selected) => { setFile(selected); upload.reset() }} />
+                    <ExcelFileDropzone accept=".pdf,.jpg,.jpeg,.png" help="เลือกได้หลายไฟล์ · PDF, JPG หรือ PNG"
+                      label="เลือกไฟล์เอกสาร" multiple disabled={upload.isPending} onSelect={selectFiles} />
+                    {!!files.length && (
+                      <ul className="biq-upload-list" aria-label="รายการไฟล์อัปโหลด">
+                        {files.map(({ id, file, state, message }) => (
+                          <li key={id}>
+                            <i className="bi bi-file-earmark-text" aria-hidden="true" />
+                            <div className="biq-entry-name">
+                              <strong>{file.name}</strong>
+                              {message && <span className="biq-upload-issue">{message}</span>}
+                            </div>
+                            <span className={`biq-pill ${state === 'accepted' ? 'biq-pill-done' : 'biq-pill-wait'}`}>
+                              {uploadLabels[state]}
+                            </span>
+                            {state !== 'accepted' && (
+                              <button type="button" className="biq-close" disabled={upload.isPending}
+                                aria-label={`เอา ${file.name} ออกจากรายการ`}
+                                onClick={() => setFiles((current) => current.filter((item) => item.id !== id))}>
+                                <i className="bi bi-x-lg" aria-hidden="true" />
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     <div className="biq-upload-actions">
-                      {file && <p className="biq-filename"><i className="bi bi-paperclip" aria-hidden="true" /> {file.name}</p>}
-                      <Button type="submit" disabled={!category || !file || !!jobQuery.error}
-                        isLoading={upload.isPending}>อัปโหลดเอกสาร</Button>
+                      {!!files.length && <p className="biq-upload-count" role="status">รับแล้ว {received} จาก {files.length} ไฟล์</p>}
+                      <Button type="submit" disabled={!category || !remaining.length || !!jobQuery.error}
+                        isLoading={upload.isPending}>{remaining.length ? `อัปโหลด ${remaining.length} ไฟล์` : 'อัปโหลดเอกสาร'}</Button>
                     </div>
-                    {upload.error && <p className="biq-notice biq-error" role="alert">{upload.error.message}</p>}
-                    {upload.isSuccess && <p className="biq-notice" role="status">{job.supports_accounting_setup && !job.sheet_exists
-                      ? 'เก็บไฟล์ใน Drive แล้ว ยืนยันขาบัญชีและสร้าง Google Sheet เพื่อเริ่ม OCR'
-                      : 'รับไฟล์แล้ว ติดตามผล OCR ได้จากความคืบหน้าด้านบน'}</p>}
+                    {!!received && !upload.isPending && <p className="biq-notice">{job.supports_accounting_setup && !job.sheet_exists
+                      ? 'เก็บไฟล์ใน Drive แล้ว ระบบจะเริ่ม OCR เมื่อ Google Sheet พร้อม'
+                      : 'ติดตามผล OCR ได้จากความคืบหน้าด้านบน'}</p>}
                   </form>
                 ) : <p>ยังอัปโหลดไม่ได้ ตรวจสถานะการเตรียม Drive ของงวดด้านบน</p>}
               </Card>

@@ -4,13 +4,20 @@ type Props = {
   accept: string
   help: ReactNode
   label: string
-  onSelect: (file: File) => void
   inputRef?: Ref<HTMLInputElement>
   disabled?: boolean
-}
+} & ({ multiple: true; onSelect: (files: File[]) => void }
+  | { multiple?: false; onSelect: (file: File) => void })
 
-export function ExcelFileDropzone({ accept, help, label, onSelect, inputRef, disabled }: Props) {
+export function ExcelFileDropzone(props: Props) {
+  const { accept, help, label, inputRef, disabled, multiple } = props
   const inputId = useId()
+
+  function select(files: FileList | null) {
+    if (disabled || !files?.length) return
+    if (props.multiple) props.onSelect(Array.from(files))
+    else props.onSelect(files[0])
+  }
 
   return (
     <div
@@ -18,8 +25,7 @@ export function ExcelFileDropzone({ accept, help, label, onSelect, inputRef, dis
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault()
-        const file = event.dataTransfer.files[0]
-        if (file && !disabled) onSelect(file)
+        select(event.dataTransfer.files)
       }}
     >
       <label htmlFor={inputId} className="cursor-pointer font-medium text-surfaceDark">
@@ -32,11 +38,12 @@ export function ExcelFileDropzone({ accept, help, label, onSelect, inputRef, dis
         ref={inputRef}
         type="file"
         accept={accept}
+        multiple={multiple}
         disabled={disabled}
-        className="mt-3"
+        className={multiple ? 'sr-only peer' : 'mt-3'}
         onChange={(event) => {
-          const file = event.target.files?.[0]
-          if (file) onSelect(file)
+          select(event.target.files)
+          if (multiple) event.target.value = ''
         }}
       />
     </div>

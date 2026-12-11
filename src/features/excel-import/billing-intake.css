@@ -77,7 +77,11 @@
   font-size: max(1rem, 16px);
 }
 .biq-upload-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .75rem; }
-.biq-filename { margin-right: auto !important; overflow-wrap: anywhere; }
+.biq-upload-count { margin-right: auto !important; color: var(--biq-muted); }
+.biq-upload-list { display: grid; gap: .45rem; max-height: 18rem; overflow: auto; padding: 0; margin: 0; list-style: none; }
+.biq-upload-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .65rem; padding: .6rem .75rem; border: 1px solid var(--biq-line); border-radius: .65rem; }
+.biq-upload-list .biq-upload-issue { color: #842025; }
+.biq-upload :has(> input[type=file]):focus-within { outline: 2px solid var(--biq-blue); outline-offset: 2px; }
 .biq-notice, .biq-empty { padding: .8rem 1rem; border-radius: .65rem; }
 .biq-notice, .biq-empty { background: #edf4fc; color: #234e7d; }
 .biq-notice.biq-error { background: #fcebed; color: #842025; }
