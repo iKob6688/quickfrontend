@@ -1,0 +1,89 @@
+--- a/adt_th_api/controllers/api_billing.py
++++ b/adt_th_api/controllers/api_billing.py
+@@ -26,7 +26,7 @@
+ INTAKE_ACCOUNTING_REVIEW_FIELDS = (
+     'accounting_date', 'journal_code', 'entry_kind', 'account_code', 'offset_code',
+     'partner_ref', 'counterparty_branch', 'tax_invoice_number', 'tax_invoice_date',
+-    'vat_rate', 'wht_rate', 'review_reason',
++    'vat_rate', 'wht_rate', 'review_reason', 'own_tax_id', 'identity_confirmed', 'exception_confirmed',
+ )
+ INTAKE_REVIEW_DATES = ('date', 'accounting_date', 'tax_invoice_date')
+ TOKEN_PATTERN = re.compile(r'(?:(w[1-9][0-9]*)\.)?([A-Za-z0-9_-]{43})')
+@@ -478,23 +478,34 @@
+         finally:
+             savepoint.close(rollback=True)
+
++    def _intake_booking_issue(self, entry):
++        from odoo.addons.adt_company_drive_accounting.models.drive_accounting import taxid
++
++        if entry.own_tax_id and taxid(entry.own_tax_id) != taxid(entry.company_id.vat):
++            return _('เลขภาษีบริษัทที่ OCR อ่านได้ไม่ตรงกับงวด กรุณาเทียบกับต้นฉบับ')
++        if not entry.identity_confirmed and entry.detected_category != entry.document_id.category:
++            return _('ประเภทเอกสารที่ OCR อ่านได้ต่างจากประเภทที่อัปโหลด กรุณาตรวจต้นฉบับก่อนยืนยัน')
++        return entry.booking_error or ''
++
+     def _intake_review_snapshot(self, target, entry, row, staff):
+-        from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, LABELS, META, NUMBERS
++        from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, FLAGS, LABELS, META, NUMBERS, checked
+
+         review_fields = INTAKE_REVIEW_FIELDS + (INTAKE_ACCOUNTING_REVIEW_FIELDS if staff else ())
+         columns = [{
+             'key': field,
+             'label': LABELS[field],
+-            'kind': 'number' if field in NUMBERS else 'date' if field in INTAKE_REVIEW_DATES else 'text',
++            'kind': 'checkbox' if field in FLAGS else 'number' if field in NUMBERS
++                    else 'date' if field in INTAKE_REVIEW_DATES else 'text',
+             'section': 'accounting' if field in INTAKE_ACCOUNTING_REVIEW_FIELDS else 'ocr',
+         } for field in review_fields]
+         return {
+             'revision': row[4],
+             'fields': columns,
+-            'values': {field: row[3][len(META) + EDIT.index(field)] for field in review_fields},
++            'values': {field: checked(row[3][len(META) + EDIT.index(field)]) if field in FLAGS
++                       else row[3][len(META) + EDIT.index(field)] for field in review_fields},
+             'editable': target._intake_open() and not entry.move_id,
+             'reviewed': row[5],
+-            'issue': entry.sheet_issue or entry.detail_issue or '',
++            'issue': entry.sheet_issue or entry.detail_issue or (self._intake_booking_issue(entry) if staff else '') or '',
+             'source_text': '\n'.join(
+                 page['text'] for page in entry.document_id.ocr_pages or []
+                 if page.get('text') and not page.get('error')
+@@ -503,7 +514,7 @@
+         }
+
+     def _intake_patch_review(self, target, entry, data, staff):
+-        from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, META, column
++        from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, FLAGS, META, column
+
+         if not target._intake_open() or entry.move_id:
+             raise UserError(_('รายการนี้ปิดรับการแก้ไขแล้ว'))
+@@ -518,8 +529,9 @@
+         allowed_fields = INTAKE_REVIEW_FIELDS + (INTAKE_ACCOUNTING_REVIEW_FIELDS if staff else ())
+         if (not isinstance(changes, dict) or set(changes) - set(allowed_fields)
+                 or type(reviewed) is not bool
+-                or any(type(value) not in (str, int, float) or len(str(value)) > 1000
+-                       for value in changes.values())):
++                or any((type(value) is not bool if key in FLAGS
++                        else type(value) not in (str, int, float) or len(str(value)) > 1000)
++                       for key, value in changes.items())):
+             raise UserError(_('รูปแบบข้อมูลตรวจรายการไม่ถูกต้อง'))
+
+         book, sheet_id, row_number, values, _, _ = row
+@@ -805,6 +817,17 @@
+                     result = {'reviewed': current['reviewed'], 'reviewTotal': current['reviewTotal']}
+                 elif operation == 'draft':
+                     result = target.action_create_ready_drafts()['params']['booking_counts']
++                    if not result['created']:
++                        current = self._intake_ledger_state(target)[1]
++                        if not current['reviewed']:
++                            result['message'] = _('ยังไม่มีแถวที่ยืนยัน Review สำหรับสร้าง Draft')
++                        elif not result['blocked']:
++                            result['message'] = _('ไม่มีรายการ Review ใหม่ที่พร้อมสร้าง Draft')
++                    if result['blocked']:
++                        entries = target._period_batches().document_ids.entry_ids
++                        issues = entries.filtered(lambda entry: entry.reviewed and not entry.move_id and entry.booking_error)
++                        result['issues'] = [(entry.number or entry.document_id.filename, entry.booking_error)
++                                            for entry in issues[:5]]
+                 elif operation == 'update':
+                     target.action_update_reviewed_drafts()
+                     result = {}

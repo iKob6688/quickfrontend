@@ -6,7 +6,7 @@ import { billingIntakeRequest } from './billingIntakeApi'
 
 type Ledger = { reviewed: number; reviewTotal: number; drafts: number; posted: number; revision?: string; can_manage?: boolean }
 type Operation = 'sync' | 'draft' | 'update' | 'post'
-type Result = { reviewed?: number; reviewTotal?: number; created?: number; posted?: number; blocked?: number; issues?: [string, string][] }
+type Result = { reviewed?: number; reviewTotal?: number; created?: number; posted?: number; blocked?: number; issues?: [string, string][]; message?: string }
 
 export function BillingLedgerCard({ jobId, company, period, onChange }: {
   jobId: string
@@ -53,6 +53,12 @@ export function BillingLedgerCard({ jobId, company, period, onChange }: {
           ตรวจแล้ว {ledger.data.reviewed} / {ledger.data.reviewTotal} รายการ · Draft รอ Post {ledger.data.drafts} รายการ · ลงบัญชีแล้ว {ledger.data.posted} รายการ
         </p>
       )}
+      {canManage && ledger.data?.reviewed === 0 && (
+        <p><a href="#billing-sheet-review" onClick={(event) => {
+          event.preventDefault()
+          document.getElementById('billing-sheet-review')?.scrollIntoView({ block: 'start' })
+        }}>ไปที่รายการ Review เพื่อยืนยันแถวที่พร้อม</a></p>
+      )}
       {canManage && (confirmation ? (
         <div className="biq-handoff">
           <p>ยืนยัน Post ร่าง {confirmation.drafts} รายการของ <strong>{company}</strong> งวด <strong>{period}</strong> เข้า GL</p>
@@ -81,9 +87,9 @@ export function BillingLedgerCard({ jobId, company, period, onChange }: {
       {action.error && <p className="biq-notice biq-error" role="alert">{action.error.message}</p>}
       {result && (
         <div className="biq-notice" role="status">
-          {result.reviewed !== undefined ? `ซิงก์ Review แล้ว · ตรวจแล้ว ${result.reviewed} / ${result.reviewTotal} รายการ`
+          {result.message ?? (result.reviewed !== undefined ? `ซิงก์ Review แล้ว · ตรวจแล้ว ${result.reviewed} / ${result.reviewTotal} รายการ`
             : result.posted !== undefined ? `ลงบัญชีแล้ว ${result.posted} รายการ` : result.created !== undefined
-              ? `สร้าง Draft แล้ว ${result.created} รายการ` : 'อ่านชีตและอัปเดตร่างแล้ว'}
+              ? `สร้าง Draft แล้ว ${result.created} รายการ` : 'อ่านชีตและอัปเดตร่างแล้ว')}
           {!!result.blocked && ` · มี ${result.blocked} รายการที่ต้องแก้ไข`}
           {!!result.issues?.length && <ul className="mb-0">
             {result.issues.map(([reference, issue], index) => <li key={index}>{reference} — {issue}</li>)}

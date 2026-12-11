@@ -6,7 +6,7 @@ import { billingIntakeRequest } from './billingIntakeApi'
 
 type Cell = string | number | boolean
 type Section = 'ocr' | 'accounting'
-type Column = { key: string; label: string; kind: 'text' | 'number' | 'date'; section?: Section }
+type Column = { key: string; label: string; kind: 'text' | 'number' | 'date' | 'checkbox'; section?: Section }
 type Entry = { id: number; filename: string; category: string; label: string; reviewed: boolean; selectable?: boolean }
 type Queue = { rows: Entry[]; next: number | null }
 type BulkReview = { scope: 'period' } | { scope: 'selected'; ids: number[] }
@@ -123,14 +123,18 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
               {fields.map(({ key, label: fieldLabel, kind }) => (
                 <label key={key}>
                   {fieldLabel}
-                  <input
+                  {kind === 'checkbox' ? (
+                    <input className="ms-2" type="checkbox" checked={Boolean(changes[key] ?? review.values[key])}
+                      disabled={save.isPending || loading}
+                      onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.checked }))} />
+                  ) : <input
                     className="form-control"
                     type={kind === 'date' && review.values[key] && !/^\d{4}-\d{2}-\d{2}$/.test(String(review.values[key])) ? 'text' : kind}
                     step={kind === 'number' ? 'any' : undefined}
                     value={String(changes[key] ?? review.values[key] ?? '')}
                     disabled={save.isPending || loading}
                     onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}
-                  />
+                  />}
                 </label>
               ))}
             </div>
@@ -141,7 +145,7 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                 return (
                   <div key={key}>
                     <dt>{fieldLabel}</dt>
-                    <dd>{typeof value === 'number' && kind === 'number'
+                    <dd>{kind === 'checkbox' ? (value ? 'ใช่' : 'ยังไม่ยืนยัน') : typeof value === 'number' && kind === 'number'
                       ? value.toLocaleString('th-TH', { maximumFractionDigits: 8 })
                       : String(value ?? '').trim() || '—'}</dd>
                   </div>
@@ -234,7 +238,7 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
   }
 
   return (
-    <Card className="biq-card" header={<h2>{editable ? 'ตรวจรายการจากชีต' : 'รายการที่ส่งแล้ว'}</h2>}>
+    <Card id="billing-sheet-review" className="biq-card" header={<h2>{editable ? 'ตรวจรายการจากชีต' : 'รายการที่ส่งแล้ว'}</h2>}>
       {queue.isPending && <p role="status">กำลังโหลดรายการ OCR…</p>}
       {queue.error && <p className="biq-notice biq-error" role="alert">{queue.error.message}</p>}
       {queue.data?.rows.length === 0 && <p className="biq-empty">รายการจะปรากฏหลังจาก OCR และซิงก์ชีตเสร็จ</p>}
