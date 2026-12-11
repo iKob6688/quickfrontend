@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { billingIntakeRequest, IntakeError } from './billingIntakeApi'
@@ -11,6 +11,7 @@ export function BillingWorkspacePicker({ onOpen, selected, currentWorkspace }: {
   selected: boolean
   currentWorkspace?: string
 }) {
+  const queryClient = useQueryClient()
   const options = useQuery({
     queryKey: ['billing-staff-workspaces', 'options', currentWorkspace],
     queryFn: () => billingIntakeRequest<Options>(
@@ -34,7 +35,11 @@ export function BillingWorkspacePicker({ onOpen, selected, currentWorkspace }: {
       headers: { 'X-Intake-Request': 'workspace' },
       data,
     }, true),
-    onSuccess: ({ id }) => onOpen(id),
+    onSuccess: ({ id }) => {
+      onOpen(id)
+      void queryClient.invalidateQueries({ queryKey: ['billing-intake'] })
+      void queryClient.invalidateQueries({ queryKey: ['billing-staff-workspaces', companyId] })
+    },
   })
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -76,7 +81,8 @@ export function BillingWorkspacePicker({ onOpen, selected, currentWorkspace }: {
               <select className="form-select" value="" aria-label="เปิดงวดที่มีอยู่"
                 disabled={open.isPending} onChange={(event) => {
                   const id = Number(event.target.value)
-                  if (id) onOpen(id)
+                  const workspace = recent.data.workspaces.find((item) => item.id === id)
+                  if (workspace) open.mutate({ company_id: Number(companyId), period: workspace.period })
                 }}>
                 <option value="">เลือกงวดเดิม</option>
                 {recent.data.workspaces.map(({ id, period }) => <option key={id} value={id}>{period}</option>)}

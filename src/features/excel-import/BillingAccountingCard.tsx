@@ -90,10 +90,12 @@ export function BillingAccountingCard({ jobId, staff, sheetExists, onChange }: {
           ) : (
             <div className="biq-notice">
               <p><strong>เตรียมงานก่อนอัปโหลด</strong></p>
-              <p>เมื่อ Drive พร้อม จะอัปโหลดเอกสารไว้ก่อนหรือเริ่มจากชีตเปล่าก็ได้</p>
+              <p>{staff
+                ? 'เมื่อเลือกเปิดหรือสร้างงวด Billing จะเตรียมชีตให้อัตโนมัติ ติดตามได้ที่ Google Sheet ประจำงวด'
+                : 'เมื่อ Drive พร้อม จะอัปโหลดเอกสารไว้ก่อนหรือเริ่มจากชีตเปล่าก็ได้'}</p>
               <ol className="mb-0 ps-4">
-                <li>ตรวจหรือบันทึก Journal เดบิต และเครดิต แล้วกดยืนยันขาบัญชี</li>
-                <li>กดสร้าง Google Sheet ให้ Billing เตรียมชีตใน Drive และซิงก์ไฟล์ที่อัปโหลดไว้</li>
+                <li>ตรวจหรือบันทึก Journal เดบิต และเครดิต{!staff && ' แล้วกดยืนยันขาบัญชี'}</li>
+                {!staff && <li>กดสร้าง Google Sheet ให้ Billing เตรียมชีตใน Drive และซิงก์ไฟล์ที่อัปโหลดไว้</li>}
                 <li>อัปโหลดเพิ่มได้เมื่อชีตพร้อม จากนั้นรอ OCR ตรวจรายการ และส่งให้ Billing</li>
               </ol>
             </div>

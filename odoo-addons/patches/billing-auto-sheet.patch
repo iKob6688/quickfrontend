@@ -1,0 +1,51 @@
+--- a/adt_th_api/controllers/api_billing.py
++++ b/adt_th_api/controllers/api_billing.py
+@@ -346,8 +346,9 @@
+             allowed_company_ids=company.ids,
+         )
+         try:
+-            workspace = workspaces._for_company_period(company, data['period'])
+-            workspace._check_user(accounting=True)
++            with request.env.cr.savepoint():
++                workspace = workspaces._for_company_period(company, data['period'])
++                workspace._intake_prepare_sheet()
+             return self._intake_response({'id': workspace.id})
+         except AccessError:
+             return self._intake_denied()
+--- a/adt_company_drive_accounting/models/workspace.py
++++ b/adt_company_drive_accounting/models/workspace.py
+@@ -457,6 +457,22 @@
+                 self._intake_parameter_key() + '.accounting_confirmed', False,
+             )
+
++    def _intake_prepare_sheet(self):
++        self._check_user(accounting=True)
++        self._intake_lock()
++        if self._intake_submitted_at() or self._intake_has_sheet():
++            return
++        if self.batch_ids.filtered(lambda batch: batch.state in ACTIVE):
++            return
++        if self.preparation_state == 'ready':
++            self._queue_sync()
++            return
++        internal(self.sudo()).write({
++            'preparation_state': 'pending', 'sync_requested': True,
++            'sync_user_id': self.env.user.id, 'error': False,
++        })
++        self.env.ref('adt_company_drive_accounting.cron_prepare_company_drive').sudo()._trigger()
++
+     def _intake_sheet_setup(self, operation, revision):
+         setup = self._intake_accounting_setup()
+         if setup['sheet_exists']:
+@@ -488,7 +504,10 @@
+             'sheet_url': sheet.sheet_url if staff and sheet else False,
+             'sheet_synced_at': fields.Datetime.to_string(sheet.sheet_sync_at) if sheet and sheet.sheet_sync_at else False,
+             'sheet_sync_failed': bool(sheet and sheet.sheet_sync_error),
+-            'sheet_pending': bool(not sheet and self.batch_ids.filtered(lambda batch: batch.state in ACTIVE)),
++            'sheet_pending': bool(not sheet and (
++                self.preparation_state == 'pending' and self.sync_requested
++                or self.batch_ids.filtered(lambda batch: batch.state in ACTIVE)
++            )),
+             'status': _('ส่งงานให้ Billing แล้ว') if self._intake_submitted_at() else labels.get(self.state, self.state),
+             'supports_review': True,
+             'submitted_at': self._intake_submitted_at() or False,
