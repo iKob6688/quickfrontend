@@ -1,0 +1,98 @@
+--- a/adt_company_drive_accounting/models/sheet_review.py
++++ b/adt_company_drive_accounting/models/sheet_review.py
+@@ -24,6 +24,7 @@
+         'exception_confirmed', 'identity_confirmed', 'duplicate_confirmed',
+         'review_reason', 'continuation_page', 'disposition', 'accounting_date', 'journal_code', 'partner_ref', 'counterparty_branch', 'tax_invoice_number', 'tax_invoice_date', 'existing_move_name', 'account_scope']
+ FLAGS = {'reviewed', 'exception_confirmed', 'identity_confirmed', 'duplicate_confirmed'}
++MONEY_FIELDS = ('untaxed', 'vat', 'total', 'withholding_amount')
+ NUMBERS = {'untaxed', 'vat', 'total', 'withholding_amount', 'vat_rate', 'wht_rate'}
+
+ LABELS = {'filename': 'ไฟล์ต้นฉบับ', 'category': 'หมวดเอกสาร', 'page_start': 'หน้าเริ่ม', 'page_end': 'หน้าจบ', 'source_url': 'เปิดต้นฉบับ', 'status': 'สถานะ', 'issue': 'สิ่งที่ต้องตรวจ', 'number': 'เลขที่เอกสาร', 'date': 'วันที่ YYYY-MM-DD', 'counterparty_tax_id': 'เลขภาษีคู่ค้า', 'counterparty_name': 'ชื่อคู่ค้า', 'untaxed': 'มูลค่าก่อน VAT', 'vat': 'VAT', 'total': 'ยอดรวม', 'description': 'รายละเอียด', 'currency_code': 'สกุลเงิน', 'account_code': 'รหัสบัญชี', 'vat_rate': 'อัตรา VAT %', 'withholding_amount': 'หัก ณ ที่จ่าย', 'wht_rate': 'อัตราหัก ณ ที่จ่าย %', 'entry_kind': 'invoice / refund / entry', 'offset_code': 'รหัสบัญชีคู่รายการ', 'own_tax_id': 'เลขภาษีบริษัทต้นทาง', 'exception_confirmed': 'ยืนยันข้อยกเว้น OCR', 'identity_confirmed': 'ยืนยันตัวตนบริษัท', 'duplicate_confirmed': 'ยืนยันตรวจรายการซ้ำ', 'review_reason': 'เหตุผล/บันทึกรีวิว', 'continuation_page': 'ต่อจากหน้า', 'disposition': 'active / excluded', 'reviewed': 'ตรวจแล้ว', 'accounting_date': 'วันที่ลงบัญชี YYYY-MM-DD', 'journal_code': 'รหัส Journal', 'partner_ref': 'Contact Code คู่ค้า', 'counterparty_branch': 'สาขาคู่ค้า', 'tax_invoice_number': 'เลขใบกำกับภาษี', 'tax_invoice_date': 'วันที่ใบกำกับภาษี YYYY-MM-DD', 'existing_move_name': 'จับคู่เลขเอกสาร Odoo เดิม (ถ้ามี)', 'account_scope': 'กลุ่มบัญชี category / all'}
+@@ -36,6 +37,15 @@
+         index, digit = divmod(index - 1, 26)
+         value = chr(65 + digit) + value
+     return value
++
++
++def money_format_requests(sheet_id, columns):
++    return [{'repeatCell': {
++        'range': {'sheetId': sheet_id, 'startRowIndex': 1,
++                  'startColumnIndex': index, 'endColumnIndex': index + 1},
++        'cell': {'userEnteredFormat': {'numberFormat': {'type': 'NUMBER', 'pattern': '#,##0.00'}}},
++        'fields': 'userEnteredFormat.numberFormat',
++    }} for index in columns]
+
+
+ def checked(value):
+@@ -218,6 +228,30 @@
+             message = str(exc)[:400] if isinstance(exc, UserError) else 'Sheet sync failed (%s); retry is automatic.' % type(exc).__name__
+             internal(batch).write({'sheet_sync_at': fields.Datetime.now(), 'sheet_sync_error': message})
+
++    def _format_review_money(self, book, titles):
++        requests = []
++        for title, offset in (('Review', len(META)), ('Manual', 3)):
++            if title in titles:
++                requests.extend(money_format_requests(
++                    titles[title]['sheetId'], [offset + EDIT.index(name) for name in MONEY_FIELDS],
++                ))
++        for title, columns in (('Accounting', (7, 8)), ('Details', (5, 9, 10))):
++            if title in titles:
++                requests.extend(money_format_requests(titles[title]['sheetId'], columns))
++        source_tabs = [title for title in ('ซื้อ', 'ขาย', 'ค่าใช้จ่าย') if title in titles]
++        if source_tabs:
++            headers = book.values().batchGet(
++                spreadsheetId=self.sheet_id, ranges=["'%s'!1:1" % title for title in source_tabs],
++            ).execute().get('valueRanges', [])
++            amounts = {LABELS[name] for name in MONEY_FIELDS}
++            for title, item in zip(source_tabs, headers):
++                columns = (item.get('values') or [[]])[0]
++                requests.extend(money_format_requests(titles[title]['sheetId'], [
++                    index for index, label in enumerate(columns) if str(label).strip() in amounts
++                ]))
++        if requests:
++            book.batchUpdate(spreadsheetId=self.sheet_id, body={'requests': requests}).execute()
++
+     def _sync_complete_sheet(self):
+         self.ensure_one()
+         self.env.cr.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', ['complete-sheet:%s:%s' % (self.company_id.id, self.period)])
+@@ -245,6 +279,7 @@
+                 properties = reply.get('addSheet', {}).get('properties')
+                 if properties:
+                     titles[properties['title']] = properties
++        self._format_review_money(book, titles)
+         if not self.sheet_layout_ready and titles.get('Review', {}).get('sheetId') is not None:
+             tab = titles['Review']['sheetId']
+             formatting = [
+--- a/adt_billing_portal_accounts/models/defaults.py
++++ b/adt_billing_portal_accounts/models/defaults.py
+@@ -2,7 +2,7 @@
+ from odoo.exceptions import AccessError, UserError
+
+ from odoo.addons.adt_company_drive_accounting.models.drive_accounting import internal, sheets, trusted
+-from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT
++from odoo.addons.adt_company_drive_accounting.models.sheet_review import EDIT, money_format_requests
+
+
+ CATEGORIES = {'sale': 'ขาย', 'purchase': 'ซื้อ', 'expense': 'ค่าใช้จ่าย'}
+@@ -161,9 +161,10 @@
+         meta = book.get(spreadsheetId=self.sheet_id, fields='sheets(properties)').execute()
+         sheet = next((item['properties'] for item in meta['sheets'] if item['properties']['title'] == title), None)
+         if not sheet:
+-            book.batchUpdate(spreadsheetId=self.sheet_id, body={'requests': [{'addSheet': {'properties': {
++            added = book.batchUpdate(spreadsheetId=self.sheet_id, body={'requests': [{'addSheet': {'properties': {
+                 'title': title, 'gridProperties': {'rowCount': max(1000, len(rows)), 'columnCount': 12, 'frozenRowCount': 1},
+             }}}]}).execute()
++            sheet = added['replies'][0]['addSheet']['properties']
+         else:
+             grid = sheet['gridProperties']
+             required = {'rowCount': max(grid['rowCount'], len(rows)), 'columnCount': max(grid['columnCount'], 12)}
+@@ -172,6 +173,9 @@
+                     'properties': {'sheetId': sheet['sheetId'], 'gridProperties': required},
+                     'fields': 'gridProperties.rowCount,gridProperties.columnCount',
+                 }}]}).execute()
++        book.batchUpdate(spreadsheetId=self.sheet_id, body={
++            'requests': money_format_requests(sheet['sheetId'], (5, 7, 8)),
++        }).execute()
+         current = book.values().get(spreadsheetId=self.sheet_id, range="'Debit Credit'!A:A").execute().get('values', [])
+         rows.extend([[''] * 12 for _ in range(max(0, len(current) - len(rows)))])
+         book.values().update(spreadsheetId=self.sheet_id, range="'Debit Credit'!A1",

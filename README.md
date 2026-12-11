@@ -31,6 +31,9 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
 - Apply `odoo-addons/patches/billing-account-defaults-sheet.patch` after the
   full COA patch. Saving accounting defaults refreshes batches that were
   created with an empty workbook and have no indexed documents yet.
+- Apply `odoo-addons/patches/billing-sheet-money-format.patch` after the
+  accounting defaults and OCR queue patches to display monetary columns with
+  thousands separators and two decimal places.
 
 ### Version 0.1.10
 
