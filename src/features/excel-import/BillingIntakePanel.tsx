@@ -180,7 +180,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
               {job.failed > 0 && <p className="biq-notice biq-error">พบ {job.failed} ไฟล์ที่ประมวลผลไม่สำเร็จ</p>}
             </section>
 
-            {job.supports_accounting_setup && (
+            {(job.supports_accounting_setup || job.sheet_exists) && (
               <Card className="biq-card" header={<h2>Google Sheet ประจำงวด</h2>}>
                 <div className="biq-review-actions">
                   <p className="mb-0" role="status">
@@ -193,7 +193,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                       : job.sheet_pending ? 'Billing กำลังสร้างชีต' : 'งวดนี้ยังไม่มีชีต'}
                   </p>
                   <div className="biq-review-modes">
-                    {staff && job.sheet_url && (
+                    {job.sheet_url && (
                       <a className="btn btn-outline-secondary btn-sm" href={job.sheet_url}
                         target="_blank" rel="noopener noreferrer">เปิด Google Sheet</a>
                     )}

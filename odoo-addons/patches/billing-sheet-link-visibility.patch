@@ -1,0 +1,23 @@
+--- a/adt_company_drive_accounting/models/workspace.py
++++ b/adt_company_drive_accounting/models/workspace.py
+@@ -68,7 +68,10 @@
+                 workspace[category + '_url'] = 'https://drive.google.com/drive/folders/%s' % folder if folder and workspace.share_email and workspace.preparation_state == 'ready' else False
+             batches = self.env['company.drive.batch'].search([('company_id', '=', workspace.company_id.id), ('period', '=', workspace.period)], order='id desc')
+             last = workspace.batch_ids.sorted('id', reverse=True)[:1]
+-            workspace.sheet_url = batches.filtered('sheet_url')[:1].sheet_url or False
++            monthly_sheet = workspace._intake_current_sheet()
++            workspace.sheet_url = monthly_sheet.sheet_url or batches.filtered(
++                lambda batch: batch.sheet_url and not batch.purged_at,
++            )[:1].sheet_url or False
+             workspace.document_count = len(batches.mapped('document_ids'))
+             workspace.google_account = self.env['ir.config_parameter'].sudo().get_param('adt_ai_config.google_drive_oauth_email') or ''
+             if workspace.preparation_state == 'error' or (last and last.state == 'error'):
+@@ -527,7 +530,7 @@
+             'period': self.period, 'can_upload': self._intake_open(),
+             'supports_accounting_setup': hasattr(self, '_portal_account_options'),
+             'sheet_exists': has_sheet,
+-            'sheet_url': sheet.sheet_url if staff and sheet else False,
++            'sheet_url': sheet.sheet_url if sheet else False,
+             'sheet_synced_at': fields.Datetime.to_string(sheet.sheet_sync_at) if sheet and sheet.sheet_sync_at else False,
+             'sheet_sync_failed': bool(sheet and sheet.sheet_sync_error),
+             'sheet_pending': bool(not sheet and (

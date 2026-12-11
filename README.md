@@ -3,7 +3,15 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.10`
+**Current frontend version:** `0.1.11`
+
+### Version 0.1.11
+
+- Excel Import shows the monthly Google Sheet link to anyone who can open
+  that job, including existing scoped links. The Billing portal already
+  shows the link to users who can open the period.
+- Apply `odoo-addons/patches/billing-sheet-link-visibility.patch` after the
+  company sharing patch. Drive still evaluates the signed-in Google account.
 
 ### Version 0.1.10
 
