@@ -74,6 +74,7 @@ function normalizeBaseUrl(value?: string | null) {
 }
 
 function webSessionBaseUrlCandidates() {
+  if (import.meta.env.VITE_BILLING_WEB_SESSION === 'true') return ['/billing-odoo']
   const apiBase = normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL ?? '/api')
   const proxyTarget = normalizeBaseUrl(import.meta.env.VITE_PROXY_TARGET ?? '')
 
@@ -294,6 +295,7 @@ async function logoutViaWebSession() {
 }
 
 export async function login(payload: LoginPayload) {
+  if (import.meta.env.VITE_BILLING_WEB_SESSION === 'true') return loginViaWebSession(payload)
   const body = makeRpc({
     login: payload.login,
     password: payload.password,

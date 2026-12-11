@@ -1,4 +1,5 @@
-const ACCESS_TOKEN_KEY = 'qf18_access_token'
+const ACCESS_TOKEN_KEY = import.meta.env.VITE_BILLING_WEB_SESSION === 'true'
+  ? 'qf18_billing_web_session' : 'qf18_access_token'
 
 export function getAccessToken(): string | null {
   if (typeof window === 'undefined') return null

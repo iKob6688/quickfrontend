@@ -1,0 +1,111 @@
+--- a/adt_th_api/controllers/api_billing.py
++++ b/adt_th_api/controllers/api_billing.py
+@@ -15,6 +15,7 @@
+
+ _logger = logging.getLogger(__name__)
+ INTAKE_API = '/api/th/v1/billing-intake'
++INTAKE_WEB = '/web/adt/th/v1/billing-intake'
+ INTAKE_COOKIE = 'erpth_billing_intake'
+ CATEGORIES = ('purchase', 'sale', 'expense')
+ INTAKE_REVIEW_FIELDS = (
+@@ -272,6 +273,13 @@
+         return target.with_company(target.company_id).with_context(allowed_company_ids=target.company_id.ids)
+
+     def _intake_staff_user(self):
++        http_request = request.httprequest
++        if http_request.path.startswith(INTAKE_WEB + '/'):
++            if not request.session.uid:
++                return None
++            if (http_request.method == 'POST'
++                    and http_request.headers.get('Origin') != http_request.host_url.rstrip('/')):
++                return None
+         client, failure = self._auth_api()
+         if failure or self._require_scope(client, 'excel'):
+             return None
+@@ -301,7 +309,7 @@
+                 return None
+         return target.sudo()
+
+-    @http.route(INTAKE_API + '/workspaces', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
++    @http.route([INTAKE_API + '/workspaces', INTAKE_WEB + '/workspaces'], type='http', auth='public', methods=['GET', 'POST'], csrf=False)
+     def intake_workspaces(self, company_id=None, workspace_id=None, **kwargs):
+         if request.httprequest.headers.get('X-Intake-Mode') != 'staff':
+             return self._intake_denied()
+@@ -358,6 +366,8 @@
+     def _intake_session_target(self, lock=False):
+         if request.httprequest.headers.get('X-Intake-Mode') == 'staff':
+             return self._intake_staff_target(lock=lock)
++        if request.httprequest.path.startswith(INTAKE_WEB + '/'):
++            return None
+         target = self._intake_target(request.httprequest.cookies.get(INTAKE_COOKIE), lock=lock)
+         if target and request.httprequest.headers.get('X-Intake-Job') == str(target._intake_id()):
+             return target
+@@ -384,12 +394,12 @@
+             return target._intake_snapshot(staff=request.httprequest.headers.get('X-Intake-Mode') == 'staff')
+         return target._intake_snapshot()
+
+-    @http.route(INTAKE_API + '/job', type='http', auth='public', methods=['GET'])
++    @http.route([INTAKE_API + '/job', INTAKE_WEB + '/job'], type='http', auth='public', methods=['GET'])
+     def intake_job(self):
+         target = self._intake_session_target()
+         return self._intake_response(self._intake_snapshot_for_request(target)) if target else self._intake_denied()
+
+-    @http.route(INTAKE_API + '/upload', type='http', auth='public', methods=['POST'], csrf=False)
++    @http.route([INTAKE_API + '/upload', INTAKE_WEB + '/upload'], type='http', auth='public', methods=['POST'], csrf=False)
+     def intake_upload(self):
+         if request.httprequest.headers.get('X-Intake-Request') != 'upload':
+             return self._intake_denied()
+@@ -512,7 +522,7 @@
+         target.env.ref('adt_company_drive_accounting.cron_complete_sheet_review').sudo()._trigger()
+         return self._intake_review_snapshot(target, entry, self._intake_review_row(entry), staff)
+
+-    @http.route(INTAKE_API + '/review', type='http', auth='public', methods=['GET'])
++    @http.route([INTAKE_API + '/review', INTAKE_WEB + '/review'], type='http', auth='public', methods=['GET'])
+     def intake_review_list(self, after='0'):
+         target = self._intake_session_target()
+         if not target or target._name != 'company.drive.workspace':
+@@ -530,7 +540,7 @@
+             'next': result[19].id if len(result) > 20 else None,
+         })
+
+-    @http.route(INTAKE_API + '/review/<int:entry_id>', type='http', auth='public',
++    @http.route([INTAKE_API + '/review/<int:entry_id>', INTAKE_WEB + '/review/<int:entry_id>'], type='http', auth='public',
+                 methods=['GET', 'POST'], csrf=False)
+     def intake_review_detail(self, entry_id):
+         from google.auth.exceptions import GoogleAuthError
+@@ -561,7 +571,7 @@
+         except (GoogleAuthError, HttpError):
+             return self._intake_error(_('เชื่อม Google Sheet ของงานไม่ได้ กรุณาติดต่อผู้ดูแล'), 503)
+
+-    @http.route(INTAKE_API + '/submit', type='http', auth='public', methods=['POST'], csrf=False)
++    @http.route([INTAKE_API + '/submit', INTAKE_WEB + '/submit'], type='http', auth='public', methods=['POST'], csrf=False)
+     def intake_submit(self):
+         if request.httprequest.headers.get('X-Intake-Request') != 'submit':
+             return self._intake_denied()
+@@ -574,7 +584,7 @@
+             return self._intake_error(str(error), 409)
+         return self._intake_response(self._intake_snapshot_for_request(target))
+
+-    @http.route(INTAKE_API + '/accounting', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
++    @http.route([INTAKE_API + '/accounting', INTAKE_WEB + '/accounting'], type='http', auth='public', methods=['GET', 'POST'], csrf=False)
+     def intake_accounting(self):
+         staff = request.httprequest.headers.get('X-Intake-Mode') == 'staff'
+
+@@ -625,7 +635,7 @@
+             'revision': revision,
+         }
+
+-    @http.route(INTAKE_API + '/ledger', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
++    @http.route([INTAKE_API + '/ledger', INTAKE_WEB + '/ledger'], type='http', auth='public', methods=['GET', 'POST'], csrf=False)
+     def intake_ledger(self):
+         from google.auth.exceptions import GoogleAuthError
+         from googleapiclient.errors import HttpError
+@@ -667,7 +677,7 @@
+         except (GoogleAuthError, HttpError):
+             return self._intake_error(_('เชื่อม Google Sheet ของงานไม่ได้ กรุณาลองใหม่'), 503)
+
+-    @http.route(INTAKE_API + '/reopen', type='http', auth='public', methods=['POST'], csrf=False)
++    @http.route([INTAKE_API + '/reopen', INTAKE_WEB + '/reopen'], type='http', auth='public', methods=['POST'], csrf=False)
+     def intake_reopen(self):
+         if (request.httprequest.headers.get('X-Intake-Mode') != 'staff'
+                 or request.httprequest.headers.get('X-Intake-Request') != 'reopen'):

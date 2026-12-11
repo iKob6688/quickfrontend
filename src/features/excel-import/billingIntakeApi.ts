@@ -22,6 +22,7 @@ export async function billingIntakeRequest<T>(
     try {
       const response = await apiClient.request<T>({
         url: `${PATH}/${endpoint}`, method, data, signal,
+        baseURL: import.meta.env.VITE_BILLING_WEB_SESSION === 'true' ? '/web/adt' : undefined,
         // A denied company/workspace is local to this feature, not a global logout.
         validateStatus: (status) => status >= 200 && status < 300 || status === 401 || status === 403,
         headers: { ...headers, 'X-Intake-Mode': 'staff' },

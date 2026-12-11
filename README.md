@@ -3,7 +3,16 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.13`
+**Current frontend version:** `0.1.14`
+
+### Version 0.1.14
+
+- Deploy the linked-job Excel Import build with `VITE_BILLING_WEB_SESSION=true`,
+  no `VITE_API_KEY`, and Vite base `/billing-react/`.
+- Apply the ledger patch first, then `odoo-addons/patches/billing-web-session.patch`.
+  Include `deploy/nginx/iacc-billing-web-session.conf` in the iacc TLS server,
+  and publish the linked-job build to the `billing-react` subdirectory of its
+  document root. The main React application keeps its separate deployment.
 
 ### Version 0.1.13
 

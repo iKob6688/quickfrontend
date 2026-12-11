@@ -63,7 +63,9 @@ function validateEnv(env, isProduction = false) {
     }
   }
   
-  if (!env.VITE_API_KEY) {
+  if (env.VITE_BILLING_WEB_SESSION === 'true') {
+    if (env.VITE_API_KEY) errors.push('The Billing web session build must omit VITE_API_KEY')
+  } else if (!env.VITE_API_KEY) {
     errors.push('VITE_API_KEY is required')
   } else if (env.VITE_API_KEY.length < 10) {
     warnings.push('VITE_API_KEY seems too short (should be at least 20 characters)')
