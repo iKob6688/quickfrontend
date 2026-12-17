@@ -24,7 +24,7 @@ export function BillingLedgerCard({ jobId, company, period, onChange }: {
   const action = useMutation({
     mutationFn: ({ operation, revision }: { operation: Operation; revision?: string }) =>
       billingIntakeRequest<Result>('ledger', {
-        method: 'POST',
+        method: 'POST', timeout: 110_000,
         headers: { ...headers, 'X-Intake-Request': 'ledger' },
         data: { operation, revision },
       }, true),

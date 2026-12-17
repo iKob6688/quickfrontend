@@ -14,14 +14,14 @@ export class IntakeError extends Error {
 
 export async function billingIntakeRequest<T>(
   endpoint: string,
-  options: { method?: 'GET' | 'POST'; headers?: Record<string, string>; data?: FormData | object; signal?: AbortSignal },
+  options: { method?: 'GET' | 'POST'; headers?: Record<string, string>; data?: FormData | object; signal?: AbortSignal; timeout?: number },
   staff = false,
 ): Promise<T> {
-  const { method = 'GET', headers, data, signal } = options
+  const { method = 'GET', headers, data, signal, timeout } = options
   if (staff) {
     try {
       const response = await apiClient.request<T>({
-        url: `${PATH}/${endpoint}`, method, data, signal,
+        url: `${PATH}/${endpoint}`, method, data, signal, ...(timeout === undefined ? {} : { timeout }),
         baseURL: import.meta.env.VITE_BILLING_WEB_SESSION === 'true' ? '/web/adt' : undefined,
         // A denied company/workspace is local to this feature, not a global logout.
         validateStatus: (status) => status >= 200 && status < 300 || status === 401 || status === 403,
