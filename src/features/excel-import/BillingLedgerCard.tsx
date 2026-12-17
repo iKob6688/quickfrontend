@@ -54,9 +54,12 @@ export function BillingLedgerCard({ jobId, company, period, onChange }: {
         </p>
       )}
       {canManage && ledger.data?.reviewed === 0 && (
-        <p><a href="#billing-sheet-review" onClick={(event) => {
+        <p><a href="#billing-sheet-review-title" onClick={(event) => {
+          const title = document.getElementById('billing-sheet-review-title')
+          if (!title) return
           event.preventDefault()
-          document.getElementById('billing-sheet-review')?.scrollIntoView({ block: 'start' })
+          title.focus({ preventScroll: true })
+          title.scrollIntoView({ block: 'start' })
         }}>ไปที่รายการ Review เพื่อยืนยันแถวที่พร้อม</a></p>
       )}
       {canManage && (confirmation ? (

@@ -38,6 +38,7 @@ type Props = {
 function reviewRequest<T>(staff: boolean, jobId: string, path: string, data?: object): Promise<T> {
   return billingIntakeRequest<T>(`review${path}`, {
     method: data ? 'POST' : 'GET',
+    ...(staff && path === '/bulk' ? { timeout: 110_000 } : {}),
     headers: {
       'X-Intake-Job': jobId,
       ...(data ? { 'X-Intake-Request': 'review' } : {}),
@@ -195,6 +196,7 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
+  const [confirmScope, setConfirmScope] = useState<BulkReview['scope'] | null>(null)
   const bulk = useMutation({
     mutationFn: (data: BulkReview) => reviewRequest<BulkResult>(staff, jobId, '/bulk', data),
     onSuccess: async (result) => {
@@ -229,16 +231,14 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
       : current.filter((id) => !ids.includes(id)))
   }
 
-  function approve(scope: BulkReview['scope']) {
-    if (bulkDisabled) return
-    const message = scope === 'period'
-      ? 'ยืนยันแถวที่พร้อมตรวจในชีตของงวดนี้ทั้งหมดหรือไม่?'
-      : `ยืนยัน ${checkedIds.length} รายการที่เลือกหรือไม่?`
-    if (window.confirm(message)) bulk.mutate(scope === 'period' ? { scope } : { scope, ids: checkedIds })
+  function approve() {
+    if (bulkDisabled || !confirmScope) return
+    bulk.mutate(confirmScope === 'period' ? { scope: confirmScope } : { scope: confirmScope, ids: checkedIds })
+    setConfirmScope(null)
   }
 
   return (
-    <Card id="billing-sheet-review" className="biq-card" header={<h2>{editable ? 'ตรวจรายการจากชีต' : 'รายการที่ส่งแล้ว'}</h2>}>
+    <Card id="billing-sheet-review" className="biq-card" header={<h2 id="billing-sheet-review-title" tabIndex={-1} style={{ scrollMarginTop: 100 }}>{editable ? 'ตรวจรายการจากชีต' : 'รายการที่ส่งแล้ว'}</h2>}>
       {queue.isPending && <p role="status">กำลังโหลดรายการ OCR…</p>}
       {queue.error && <p className="biq-notice biq-error" role="alert">{queue.error.message}</p>}
       {queue.data?.rows.length === 0 && <p className="biq-empty">รายการจะปรากฏหลังจาก OCR และซิงก์ชีตเสร็จ</p>}
@@ -248,11 +248,18 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
             <span>เลือกแล้ว {checkedIds.length} รายการ</span>
             <div className="biq-review-modes">
               <Button size="sm" variant="secondary" disabled={bulkDisabled || !checkedIds.length}
-                onClick={() => approve('selected')}>ยืนยันรายการที่เลือก</Button>
+                onClick={() => setConfirmScope('selected')}>ยืนยันรายการที่เลือก</Button>
               <Button size="sm" variant="secondary" disabled={bulkDisabled}
-                onClick={() => approve('period')}>ยืนยัน Review ทั้งงวด</Button>
+                onClick={() => setConfirmScope('period')}>ยืนยัน Review ทั้งงวด</Button>
             </div>
           </div>
+          {confirmScope && (
+            <div className="mt-2" role="group" aria-label="ยืนยันการตรวจรายการ">
+              <p>{confirmScope === 'period' ? 'ตรวจและยืนยันเฉพาะแถวที่พร้อมในงวดนี้?' : `ยืนยัน ${checkedIds.length} รายการที่เลือก?`}</p>
+              <Button size="sm" onClick={approve} disabled={bulkDisabled || (confirmScope === 'selected' && !checkedIds.length)}>ยืนยัน</Button>
+              <Button size="sm" variant="ghost" onClick={() => setConfirmScope(null)}>ยกเลิก</Button>
+            </div>
+          )}
           {formDirty && <p className="mb-0">บันทึกการแก้ไขรายการที่เปิดอยู่ก่อนยืนยันหลายรายการ</p>}
           {bulk.isPending && <p className="mb-0" role="status">กำลังตรวจและยืนยันแถวในชีต…</p>}
         </div>
@@ -260,6 +267,9 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
       {bulk.error && <p className="biq-notice biq-error" role="alert">{bulk.error.message}</p>}
       {bulk.data && (
         <div className="biq-notice mb-3" role="status">
+          {bulk.data.updated === 0 && bulk.data.issues.length > 0 && (
+            <p className="mb-2"><strong>ยังไม่มีแถวที่ยืนยันเพิ่มได้</strong> เปิดรายการที่ติดเงื่อนไขด้านล่างเพื่อตรวจและแก้ข้อมูลก่อนยืนยันอีกครั้ง</p>
+          )}
           ยืนยันเพิ่ม {bulk.data.updated} รายการ · ยืนยันไว้แล้ว {bulk.data.unchanged} รายการ · ต้องตรวจอีก {bulk.data.issues.length} รายการ
           {!!bulk.data.issues.length && <ul className="mb-0">
             {bulk.data.issues.slice(0, 12).map(({ id, label, message }) => <li key={id}>{label} — {message}</li>)}
