@@ -21,6 +21,14 @@ type Review = {
   editable?: boolean
 }
 
+const bookingKinds = (category: string) => [
+  { value: 'invoice', label: category === 'sale' ? 'ขายเชื่อ (Invoice)' : 'ซื้อเชื่อ (Vendor Bill)' },
+  { value: 'cash_invoice', label: category === 'sale' ? 'ขายสด (Post + Payment)' : 'ซื้อสด (Post + Payment)' },
+  { value: 'receipt', label: category === 'sale' ? 'ใบเสร็จขายสด' : 'ใบเสร็จซื้อสด' },
+  { value: 'refund', label: 'ใบลดหนี้' },
+  ...(category === 'expense' ? [{ value: 'entry', label: 'บันทึกค่าใช้จ่ายทั่วไป' }] : []),
+]
+
 const categoryLabels: Record<string, string> = {
   purchase: 'ซื้อ',
   sale: 'ขาย',
@@ -128,8 +136,14 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                     <input className="ms-2" type="checkbox" checked={Boolean(changes[key] ?? review.values[key])}
                       disabled={save.isPending || loading}
                       onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.checked }))} />
+                  ) : key === 'entry_kind' ? (
+                    <select className="form-control" value={String(changes[key] ?? review.values[key] ?? 'invoice') || 'invoice'}
+                      disabled={save.isPending || loading}
+                      onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}>
+                      {bookingKinds(entry.category).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                    </select>
                   ) : <input
-                    className="form-control"
+                    className="form-control
                     type={kind === 'date' && review.values[key] && !/^\d{4}-\d{2}-\d{2}$/.test(String(review.values[key])) ? 'text' : kind}
                     step={kind === 'number' ? 'any' : undefined}
                     value={String(changes[key] ?? review.values[key] ?? '')}
