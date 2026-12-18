@@ -6,7 +6,7 @@ import { billingIntakeRequest } from './billingIntakeApi'
 
 type Ledger = { reviewed: number; reviewTotal: number; drafts: number; posted: number; revision?: string; can_manage?: boolean }
 type Operation = 'sync' | 'draft' | 'update' | 'post'
-type Result = { reviewed?: number; reviewTotal?: number; created?: number; posted?: number; blocked?: number; issues?: [string, string][]; message?: string }
+type Result = { reviewed?: number; reviewTotal?: number; created?: number; posted?: number; blocked?: number; issues?: { id: number; label: string; message: string }[]; message?: string }
 
 export function BillingLedgerCard({ jobId, company, period, sheetUrl, onChange }: {
   jobId: string
@@ -97,7 +97,11 @@ export function BillingLedgerCard({ jobId, company, period, sheetUrl, onChange }
               ? `สร้าง Draft แล้ว ${result.created} รายการ` : 'อ่านชีตและอัปเดตร่างแล้ว')}
           {!!result.blocked && ` · มี ${result.blocked} รายการที่ต้องแก้ไข`}
           {!!result.issues?.length && <ul className="mb-0">
-            {result.issues.map(([reference, issue], index) => <li key={index}>{reference} — {issue}</li>)}
+            {result.issues.map(({ id, label, message }) => <li key={id}>
+              <button type="button" className="btn btn-link p-0 text-start" onClick={() => window.dispatchEvent(new CustomEvent('billing-review-entry', { detail: { id } }))}>
+                {label} — {message} (เปิดกรอกข้อมูลใน Review)
+              </button>
+            </li>)}
           </ul>}
         </div>
       )}

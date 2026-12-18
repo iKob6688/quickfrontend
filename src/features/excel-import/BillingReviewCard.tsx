@@ -196,6 +196,7 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
   const detailTitle = useRef<HTMLHeadingElement>(null)
   const entryButton = useRef<HTMLButtonElement>(null)
   const [active, setActive] = useState<Entry | null>(null)
+  const [requestedEntryId, setRequestedEntryId] = useState<number | null>(null)
   const queue = useQuery({
     queryKey: ['billing-review', staff, jobId, cursor],
     queryFn: () => reviewRequest<Queue>(staff, jobId, `?after=${cursor}`),
@@ -228,6 +229,28 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
   useEffect(() => {
     if (active) detailTitle.current?.focus()
   }, [active])
+
+  useEffect(() => {
+    const openEntry = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: number }>).detail?.id
+      if (!Number.isInteger(id) || !id || id < 1) return
+      setActive(null)
+      setRequestedEntryId(id)
+      setCursor(Math.max(0, id - 1))
+    }
+    window.addEventListener('billing-review-entry', openEntry)
+    return () => window.removeEventListener('billing-review-entry', openEntry)
+  }, [])
+
+  useEffect(() => {
+    if (!requestedEntryId || !queue.data) return
+    const row = queue.data.rows.find((entry) => entry.id === requestedEntryId)
+    if (row) {
+      setActive(row)
+      setSection('ocr')
+      setRequestedEntryId(null)
+    }
+  }, [queue.data, requestedEntryId])
 
   async function refresh(updated: Review) {
     queryClient.setQueryData(detailKey, updated)
@@ -287,7 +310,11 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
           )}
           ยืนยันเพิ่ม {bulk.data.updated} รายการ · ยืนยันไว้แล้ว {bulk.data.unchanged} รายการ · ต้องตรวจอีก {bulk.data.issues.length} รายการ
           {!!bulk.data.issues.length && <ul className="mb-0">
-            {bulk.data.issues.slice(0, 12).map(({ id, label, message }) => <li key={id}>{label} — {message}</li>)}
+            {bulk.data.issues.slice(0, 12).map(({ id, label, message }) => <li key={id}>
+              <button type="button" className="btn btn-link p-0 text-start" onClick={() => window.dispatchEvent(new CustomEvent('billing-review-entry', { detail: { id } }))}>
+                {label} — {message} (เปิดแก้ไข)
+              </button>
+            </li>)}
           </ul>}
         </div>
       )}
