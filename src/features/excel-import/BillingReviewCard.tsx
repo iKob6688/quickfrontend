@@ -143,13 +143,14 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                       {bookingKinds(entry.category).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                     </select>
                   ) : <input
-                    className="form-control
+                    className="form-control"
                     type={kind === 'date' && review.values[key] && !/^\d{4}-\d{2}-\d{2}$/.test(String(review.values[key])) ? 'text' : kind}
                     step={kind === 'number' ? 'any' : undefined}
                     value={String(changes[key] ?? review.values[key] ?? '')}
                     disabled={save.isPending || loading}
                     onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}
                   />}
+                  {key === 'existing_move_name' && <small>เลข Invoice/Bill จาก SO, PO หรือ POS ใน Odoo</small>}
                 </label>
               ))}
             </div>
