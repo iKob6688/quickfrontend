@@ -309,7 +309,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
               </>
             )}
             {staff && job.sheet_exists && (
-              <BillingLedgerCard jobId={String(job.id)} company={job.company} period={job.period}
+              <BillingLedgerCard jobId={String(job.id)} company={job.company} period={job.period} sheetUrl={job.sheet_url}
                 onChange={async () => {
                   await Promise.all([
                     queryClient.invalidateQueries({ queryKey }),

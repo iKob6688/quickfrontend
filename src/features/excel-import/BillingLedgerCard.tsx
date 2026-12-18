@@ -8,10 +8,11 @@ type Ledger = { reviewed: number; reviewTotal: number; drafts: number; posted: n
 type Operation = 'sync' | 'draft' | 'update' | 'post'
 type Result = { reviewed?: number; reviewTotal?: number; created?: number; posted?: number; blocked?: number; issues?: [string, string][]; message?: string }
 
-export function BillingLedgerCard({ jobId, company, period, onChange }: {
+export function BillingLedgerCard({ jobId, company, period, sheetUrl, onChange }: {
   jobId: string
   company: string
   period: string
+  sheetUrl?: string | false
   onChange: () => Promise<void>
 }) {
   const [confirmation, setConfirmation] = useState<Ledger | null>(null)
@@ -53,14 +54,14 @@ export function BillingLedgerCard({ jobId, company, period, onChange }: {
           ตรวจแล้ว {ledger.data.reviewed} / {ledger.data.reviewTotal} รายการ · Draft รอ Post {ledger.data.drafts} รายการ · ลงบัญชีแล้ว {ledger.data.posted} รายการ
         </p>
       )}
-      {canManage && ledger.data?.reviewed === 0 && (
+      {canManage && (
         <p><a href="#billing-sheet-review-title" onClick={(event) => {
           const title = document.getElementById('billing-sheet-review-title')
           if (!title) return
           event.preventDefault()
           title.focus({ preventScroll: true })
           title.scrollIntoView({ block: 'start' })
-        }}>ไปที่รายการ Review เพื่อยืนยันแถวที่พร้อม</a></p>
+        }}>ไปที่ Review ในหน้า React</a></p>
       )}
       {canManage && (confirmation ? (
         <div className="biq-handoff">
@@ -73,6 +74,7 @@ export function BillingLedgerCard({ jobId, company, period, onChange }: {
         </div>
       ) : (
         <div className="biq-review-actions">
+          {sheetUrl && <a className="btn btn-outline-secondary" href={sheetUrl} target="_blank" rel="noopener noreferrer">เปิด Google Sheet Review</a>}
           <Button variant="secondary" disabled={controlsDisabled} isLoading={action.isPending && action.variables?.operation === 'sync'}
             onClick={() => action.mutate({ operation: 'sync' })}>ซิงก์ Review จากชีต</Button>
           <Button disabled={controlsDisabled} isLoading={action.isPending && action.variables?.operation === 'draft'}
@@ -99,6 +101,7 @@ export function BillingLedgerCard({ jobId, company, period, onChange }: {
           </ul>}
         </div>
       )}
+      {canManage && <p className="mb-0">การยืนยัน Review บันทึกว่าได้ตรวจแถวแล้ว ระบบจะสร้าง Draft เฉพาะแถวที่มีวันที่ คู่ค้า บัญชี และข้อมูลภาษีครบ หากสร้างไม่ได้ให้แก้แถวที่แจ้งใน Review แล้วกดสร้าง Draft อีกครั้ง</p>}
     </Card>
   )
 }
