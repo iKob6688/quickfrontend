@@ -52,3 +52,21 @@ export async function billingIntakeRequest<T>(
   }
   return responseData
 }
+
+export type TrainingOptions = {
+  templates: {
+    id: number; name: string; category: 'purchase' | 'sale'; partner_tax_id: string; partner_name: string
+    number_guidance: string; extraction_guidance: string; journal_code: string
+    account_id: number; offset_account_id: number; entry_kind: string
+  }[]
+  journals: { code: string; label: string; type: 'sale' | 'purchase' }[]
+  accounts: { id: number; code: string; label: string }[]
+}
+
+export function saveBillingTrainingTemplate(jobId: string, data: Record<string, unknown>) {
+  return billingIntakeRequest<{ template: TrainingOptions['templates'][number] }>('training', {
+    method: 'POST',
+    headers: { 'X-Intake-Job': jobId, 'X-Intake-Request': 'training' },
+    data,
+  }, true)
+}

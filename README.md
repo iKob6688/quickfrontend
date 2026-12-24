@@ -3,7 +3,15 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.17`
+**Current frontend version:** `0.1.18`
+
+### Version 0.1.18 — company training templates and source previews
+
+- Excel Import has a training upload mode. Review one corrected purchase/sale sample, save its document-number location guidance and company Journal/account mapping as a reusable template. Templates match the company, document direction and verified counterparty tax ID or name.
+- Saved templates add company-approved guidance to later OCR interpretation and prefill Journal, main account, offset account and payment/document kind for matching documents. They do not mark new rows reviewed or bypass tax, period, partner or duplicate checks.
+- Review shows the Google Drive original and page range beside OCR fields. The period overview shows one source preview per observed document category/type with the suggested Journal and account.
+- Bulk Review reports likely duplicate partner/reference matches before confirming rows. Corrected Review values still write to the period Google Sheet and sync through Billing's existing Odoo worker.
+- Requires the q01 Odoo controller and `adt_company_drive_accounting` update shipped with this release. Google Drive preview requires the signed-in reviewer to have access to the source folder.
 
 ### Version 0.1.17
 

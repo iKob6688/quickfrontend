@@ -32,6 +32,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    base: env.VITE_BILLING_WEB_SESSION === 'true' ? '/billing-react/' : '/',
     plugins: [react()],
     define: {
       __APP_BUILD_ID__: JSON.stringify(buildId),

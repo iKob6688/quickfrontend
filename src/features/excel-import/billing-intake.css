@@ -122,6 +122,22 @@
 .biq-file-icon { color: var(--biq-blue); font-size: 1.1rem; }
 .biq-pagination, .biq-review-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .65rem; margin-top: .5rem; }
 .biq-review-modes { display: flex; flex-wrap: wrap; gap: .35rem; }
+.biq-source-preview { display: grid; gap: .5rem; min-width: 0; padding: .7rem; border: 1px solid var(--biq-line); border-radius: .7rem; background: #fff; }
+.biq-source-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.biq-source-preview iframe { width: 100%; height: min(62vh, 38rem); border: 0; background: #f1f5f9; }
+.biq-training, .biq-training-form { display: grid; gap: .65rem; }
+.biq-training-form { padding: .85rem; border: 1px solid var(--biq-line); border-radius: .7rem; background: #fff; }
+.biq-training-form h4, .biq-training-form p { margin: 0; }
+.biq-training-form label { display: grid; gap: .25rem; }
+.biq-training-samples { display: grid; gap: .75rem; margin-bottom: 1rem; }
+.biq-training-samples h3, .biq-training-samples p { margin: 0; }
+.biq-training-samples-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .75rem; }
+.biq-training-samples-grid article { min-width: 0; padding: .7rem; border: 1px solid var(--biq-line); border-radius: .7rem; background: #fff; }
+.biq-training-samples-grid iframe { width: 100%; height: 16rem; margin-top: .35rem; border: 0; background: #f1f5f9; }
+.biq-training-samples-grid dl { display: grid; gap: .25rem; margin: .5rem 0 0; font-size: .82rem; }
+.biq-training-samples-grid dl div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .4rem; }
+.biq-training-samples-grid dt { color: #64748b; }
+.biq-training-samples-grid dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .biq-detail { min-width: 0; display: grid; gap: .7rem; padding: 1rem; background: #f8fbff; border: 1px solid var(--biq-line); border-radius: .7rem; }
 .biq-detail-heading { display: flex; align-items: start; justify-content: space-between; gap: .6rem; }
 .biq-detail-heading h3 { font-size: 1.05rem; margin: .2rem 0 0; }

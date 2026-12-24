@@ -49,6 +49,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
   const [queryKey] = useState(() => ['billing-intake', crypto.randomUUID()])
   const [reopenRequested, setReopenRequested] = useState(false)
   const [category, setCategory] = useState('')
+  const [uploadPurpose, setUploadPurpose] = useState<'regular' | 'training'>('regular')
   const [files, setFiles] = useState<UploadItem[]>([])
   const remaining = files.filter(({ state }) => state === 'ready' || state === 'failed')
   const received = files.filter(({ state }) => state === 'accepted').length
@@ -246,6 +247,13 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
               <Card className="biq-card" header={<h2>อัปโหลดเอกสาร</h2>}>
                 {job.can_upload ? (
                   <form className="biq-upload" onSubmit={submit}>
+                    {staff && (job.supports_review || job.supports_accounting_setup) && (
+                      <div className="biq-review-modes" role="group" aria-label="วัตถุประสงค์การอัปโหลด">
+                        <Button type="button" size="sm" variant={uploadPurpose === 'regular' ? 'primary' : 'ghost'} aria-pressed={uploadPurpose === 'regular'} onClick={() => setUploadPurpose('regular')}>อัปโหลดเอกสารงวดนี้</Button>
+                        <Button type="button" size="sm" variant={uploadPurpose === 'training' ? 'primary' : 'ghost'} aria-pressed={uploadPurpose === 'training'} onClick={() => setUploadPurpose('training')}>อัปโหลดเอกสารฝึก</Button>
+                      </div>
+                    )}
+                    {uploadPurpose === 'training' && <p className="biq-notice">เลือกเอกสารตัวอย่างที่ตรวจต้นฉบับได้ หลัง OCR ให้เปิดรายการ แก้ค่าให้ถูก แล้วกด “บันทึกเอกสารนี้เป็นต้นแบบบริษัท” เพื่อใช้กับเอกสารคู่ค้าและชนิดเดียวกันในครั้งถัดไป</p>}
                     <label>
                       ประเภทเอกสารสำหรับไฟล์ที่ส่ง
                       <select className="form-select" value={category} disabled={upload.isPending}
@@ -284,7 +292,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                     <div className="biq-upload-actions">
                       {!!files.length && <p className="biq-upload-count" role="status">รับแล้ว {received} จาก {files.length} ไฟล์</p>}
                       <Button type="submit" disabled={!category || !remaining.length || !!jobQuery.error}
-                        isLoading={upload.isPending}>{remaining.length ? `อัปโหลด ${remaining.length} ไฟล์` : 'อัปโหลดเอกสาร'}</Button>
+                        isLoading={upload.isPending}>{remaining.length ? `${uploadPurpose === 'training' ? 'อัปโหลดตัวอย่างฝึก' : 'อัปโหลด'} ${remaining.length} ไฟล์` : 'อัปโหลดเอกสาร'}</Button>
                     </div>
                     {!!received && !upload.isPending && <p className="biq-notice">{job.supports_accounting_setup && !job.sheet_exists
                       ? 'เก็บไฟล์ใน Drive แล้ว ระบบจะเริ่ม OCR เมื่อ Google Sheet พร้อม'
