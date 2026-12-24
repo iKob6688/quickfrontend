@@ -11,7 +11,7 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
 - Saved templates add company-approved guidance to later OCR interpretation and prefill Journal, main account, offset account and payment/document kind for matching documents. They do not mark new rows reviewed or bypass tax, period, partner or duplicate checks.
 - Review shows the Google Drive original and page range beside OCR fields. The period overview shows one source preview per observed document category/type with the suggested Journal and account.
 - Bulk Review reports likely duplicate partner/reference matches before confirming rows. Corrected Review values still write to the period Google Sheet and sync through Billing's existing Odoo worker.
-- Requires the q01 Odoo controller and `adt_company_drive_accounting` update shipped with this release. Google Drive preview requires the signed-in reviewer to have access to the source folder.
+- Requires the q01 `adt_company_drive_training` addon plus the company-template OCR prompt change in `adt_ai_config`; the existing `adt_company_drive_accounting` review and Sheet worker remain the booking path. Google Drive preview requires the signed-in reviewer to have access to the source folder.
 
 ### Version 0.1.17
 
