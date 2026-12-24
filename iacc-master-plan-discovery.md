@@ -22,3 +22,14 @@
 4. **End-to-end acceptance** — inspect real Google Vision/OpenClaw routing, result persistence, per-page Preview, Review prefill, Sheets readback and protection of reviewed values. Measure timing and request count before and after. Verify migration, backup and rollback before any live rollout.
 
 The earlier q01 recovery and its production evidence are recorded in [iacc-q01-ocr-incident.md](./iacc-q01-ocr-incident.md). This UX iteration did not modify q01 or book accounting entries.
+
+## Release acceptance — q01 March 2026
+
+- React release `0.1.21` (`fdd9dfc`) was deployed to the standard and linked Billing entry points. HTTPS delivered the exact HTML hashes of both built entry points. Previous static assets are retained at `/opt/react/quickfrontend/dist.rollback-fdd9dfc`.
+- Chromium exercised the deployed Upload Training UI for Damrongphol Petroleum, workspace 90, using the exact existing PDF for Document 86. Upload returned success and reused the original file. This proves the real upload path and deduplication, with Preview using the existing persisted OCR.
+- The existing entry 1131 showed page 7 and 2,068 OCR characters. The live Review and Training POSTs both returned HTTP 200. Initial readback found the q01 Training addon was missing `field_examples`. The existing source from `6651294a2` and `3036fdfc6` was released, and a module upgrade verified that the resulting column is JSONB. The prior module files and template table dump are retained in `/tmp/iacc-training-schema-fdd9dfc.IgrpgA` on q01.
+- After migration, Chromium repeated the confirmation with the same entry and without another upload. Template 4 retained seven confirmed example fields. The live Sheet readback matched the saved document date and number. All 13 original documents and 85 Review row keys were retained, with all 5 reviewed rows identical to the original baseline. No accounting move was created. The temporary intake grant was restored and the UAT template was archived.
+
+## Onboarding increment
+
+The existing Odoo customer-company wizard is restricted to system administrators. Company creation must retain that boundary. Once an authorized company exists, the existing workspace API reuses or provisions by company and accounting period. The React workspace picker now distinguishes opening an existing workspace from requesting preparation for a new month and keeps the same company scope. Next, persist sample intent on the existing intake source and gate regular intake on a suitable active template. Connector permissions and template revisions remain independent acceptance gates.
