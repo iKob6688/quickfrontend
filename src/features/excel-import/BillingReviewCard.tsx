@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/Card'
 import { billingIntakeRequest, saveBillingTrainingTemplate, type TrainingOptions } from './billingIntakeApi'
 
 type Cell = string | number | boolean
-type Section = 'ocr' | 'accounting'
+type Section = 'ocr' | 'accounting' | 'training'
 type Column = { key: string; label: string; kind: 'text' | 'number' | 'date' | 'checkbox'; section?: Section }
 type Entry = { id: number; filename: string; category: string; label: string; reviewed: boolean; selectable?: boolean }
 type Representative = { id: number; label: string; filename: string; category: string; document_type: string; preview_url: string; source_url: string; date: string; partner: string; account: string; journal_code: string; entry_kind: string }
@@ -56,12 +56,14 @@ type Props = {
   jobId: string
   staff: boolean
   editable: boolean
+  trainingMode?: boolean
   onChange: () => Promise<void>
 }
 
-function reviewRequest<T>(staff: boolean, jobId: string, path: string, data?: object): Promise<T> {
+function reviewRequest<T>(staff: boolean, jobId: string, path: string, data?: object, signal?: AbortSignal): Promise<T> {
   return billingIntakeRequest<T>(`review${path}`, {
     method: data ? 'POST' : 'GET',
+    signal,
     ...(staff && path === '/bulk' ? { timeout: 110_000 } : {}),
     headers: {
       'X-Intake-Job': jobId,
@@ -86,17 +88,14 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
 }) {
   const queryClient = useQueryClient()
   const [changes, setChanges] = useState<Record<string, Cell>>({})
-  const [reviewed, setReviewed] = useState(review.reviewed)
-  const [showTraining, setShowTraining] = useState(false)
-  const trainingHeading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
-    if (showTraining) trainingHeading.current?.focus()
-  }, [showTraining])
-  const [templateJournal, setTemplateJournal] = useState('')
+  const [reviewedOverride, setReviewedOverride] = useState<boolean | null>(null)
+  const reviewed = reviewedOverride ?? review.reviewed
+  const showTraining = section === 'training'
+  const [templateJournal, setTemplateJournal] = useState<string | null>(null)
   const [templateAccount, setTemplateAccount] = useState<number | null>(null)
   const [templateOffset, setTemplateOffset] = useState<number | null>(null)
-  const [templateName, setTemplateName] = useState('')
-  const [numberGuidance, setNumberGuidance] = useState('อ่านเลขที่พิมพ์ในกรอบเลขที่เอกสารใกล้วันที่ ไม่ใช้ลายมือหรือเลขอ้างอิงที่เขียนริมเอกสาร')
+  const [templateName, setTemplateName] = useState<string | null>(null)
+  const [numberGuidance, setNumberGuidance] = useState('')
   const [extractionGuidance, setExtractionGuidance] = useState('')
   const baseValue = (key: string) => {
     const value = changes[key] ?? review.values[key]
@@ -114,42 +113,50 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
     }),
     onSuccess: (updated) => {
       setChanges({})
-      setReviewed(updated.reviewed)
+      setReviewedOverride(null)
       return refresh(updated)
     },
   })
-  const [templateCategory, setTemplateCategory] = useState(entry.category)
-  const [templateKind, setTemplateKind] = useState('invoice')
+  const templateCategory = entry.category
+  const [templateKindOverride, setTemplateKind] = useState<string | null>(null)
+  const templateKind = templateKindOverride ?? (baseValue('entry_kind') || 'invoice')
+  const journal = templateJournal ?? baseValue('journal_code')
+  const name = templateName ?? `${baseValue('counterparty_name') || 'คู่ค้า'} — ${categoryLabels[entry.category] ?? entry.category}`.slice(0, 120)
   const journalType = templateKind === 'entry' ? 'general' : templateCategory === 'sale' ? 'sale' : 'purchase'
   const trainingOptions = useQuery({
-    queryKey: ['billing-training-options', jobId],
-    queryFn: () => billingIntakeRequest<TrainingOptions>('training', { headers: { 'X-Intake-Job': jobId } }, true),
+    queryKey: ['billing-training-options', staff, jobId],
+    queryFn: ({ signal }) => billingIntakeRequest<TrainingOptions>('training', { headers: { 'X-Intake-Job': jobId }, signal }, staff),
     enabled: showTraining,
     retry: false,
   })
   const train = useMutation({
-    mutationFn: (data: Record<string, unknown>) => saveBillingTrainingTemplate(jobId, data, staff),
+    mutationFn: async (data: Record<string, unknown>) => {
+      if (dirty) await save.mutateAsync()
+      return saveBillingTrainingTemplate(jobId, data, staff)
+    },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['billing-training-options', jobId] })
+      void queryClient.invalidateQueries({ queryKey: ['billing-training-options', staff, jobId] })
     },
   })
   const sourcePreview = useQuery({
-    queryKey: ['billing-review-preview', jobId, entry.id],
-    queryFn: () => billingIntakeRequest<SourcePreview>(`review-preview/${entry.id}`, { headers: { 'X-Intake-Job': jobId } }, true),
+    queryKey: ['billing-review-preview', staff, jobId, entry.id],
+    queryFn: ({ signal }) => billingIntakeRequest<SourcePreview>(`review-preview/${entry.id}`, { headers: { 'X-Intake-Job': jobId }, signal }, staff),
     enabled: true,
     retry: false,
   })
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (editable && dirty && !save.isPending && !loading) save.mutate()
+    if (editable && dirty && !save.isPending && !train.isPending && !loading) save.mutate()
   }
 
+  const busy = save.isPending || train.isPending || loading
   const supportsTraining = ['sale', 'purchase', 'expense'].includes(entry.category)
   const mainAccount = templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id
   const offsetAccount = templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id
   const accountsReady = Boolean(mainAccount && offsetAccount && mainAccount !== offsetAccount)
   const reviewNextStep = save.isPending ? 'กำลังบันทึกลง Google Sheet…'
+    : train.isPending ? 'กำลังบันทึกต้นแบบ OCR…'
     : loading ? 'กำลังโหลดข้อมูลล่าสุดจาก Google Sheet…'
       : dirty ? 'ตรวจค่าที่แก้แล้วกดบันทึกลงชีต'
         : save.isSuccess ? (supportsTraining && editable
@@ -157,206 +164,205 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
           : 'บันทึกลงชีตแล้ว เลือกเอกสารแถวถัดไปได้เลย')
           : editable ? 'เทียบข้อมูลกับต้นฉบับ แก้ช่องที่จำเป็น แล้วบันทึกลงชีต'
             : 'เปิดดูข้อมูลที่บันทึกในชีต หรือเลือกเอกสารแถวถัดไป'
-  const fields = review.fields.filter((field) => (field.section ?? 'ocr') === section)
+  const fields = review.fields.filter((field) => (field.section ?? 'ocr') === (showTraining ? 'ocr' : section))
+  const validJournal = trainingOptions.data?.journals.some((item) => item.type === journalType && item.code === journal)
+  const missingTemplateFields = [
+    !/^\d{4}-\d{2}-\d{2}$/.test(baseValue('date')) && 'วันที่เอกสาร',
+    !baseValue('counterparty_name').trim() && !/^\d{13}$/.test(baseValue('counterparty_tax_id').replace(/\D/g, '')) && 'ชื่อหรือเลขภาษีคู่ค้า',
+    !name.trim() && 'ชื่อต้นแบบ',
+    !validJournal && 'Journal',
+    !accountsReady && 'บัญชีเดบิตและเครดิต',
+  ].filter(Boolean)
   const groups = [
-    { label: section === 'ocr' ? 'ข้อมูลเอกสาร' : 'ข้อมูลลงบัญชี', fields: fields.filter((field) => field.kind !== 'number') },
-    { label: section === 'ocr' ? 'ยอดเงิน' : 'อัตราภาษี', fields: fields.filter((field) => field.kind === 'number') },
+    { label: section !== 'accounting' ? 'ข้อมูลเอกสาร' : 'ข้อมูลลงบัญชี', fields: fields.filter((field) => field.kind !== 'number') },
+    { label: section !== 'accounting' ? 'ยอดเงิน' : 'อัตราภาษี', fields: fields.filter((field) => field.kind === 'number') },
   ]
 
   return (
     <form className="biq-review-form" onSubmit={submit}>
       <div className="biq-review-actions">
-        {review.fields.some((field) => field.section === 'accounting') && (
-          <div className="biq-review-modes" role="group" aria-label="มุมมองรายการจากชีต">
-            <Button type="button" size="sm" variant={section === 'ocr' ? 'primary' : 'ghost'}
-              aria-pressed={section === 'ocr'} onClick={() => setSection('ocr')}>ตรวจ OCR</Button>
-            <Button type="button" size="sm" variant={section === 'accounting' ? 'primary' : 'ghost'}
-              aria-pressed={section === 'accounting'} onClick={() => setSection('accounting')}>ลงบัญชี</Button>
-          </div>
-        )}
-        <Button type="button" size="sm" variant="ghost" disabled={save.isPending} isLoading={loading}
+        <div className="biq-review-modes" role="group" aria-label="งานสำหรับเอกสารนี้">
+          <Button type="button" size="sm" disabled={busy} variant={section === 'ocr' ? 'primary' : 'ghost'}
+            aria-pressed={section === 'ocr'} onClick={() => setSection('ocr')}>ตรวจข้อมูล OCR</Button>
+          {review.fields.some((field) => field.section === 'accounting') &&
+            <Button type="button" size="sm" disabled={busy} variant={section === 'accounting' ? 'primary' : 'ghost'}
+              aria-pressed={section === 'accounting'} onClick={() => setSection('accounting')}>ลงบัญชี</Button>}
+          {editable && supportsTraining &&
+            <Button type="button" size="sm" disabled={busy} variant={showTraining ? 'primary' : 'ghost'}
+              aria-pressed={showTraining} onClick={() => setSection('training')}>สร้างต้นแบบ OCR</Button>}
+        </div>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} isLoading={loading}
           onClick={() => {
             if (dirty && !window.confirm('โหลดข้อมูลจากชีตใหม่และละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่?')) return
             setChanges({})
-            setReviewed(review.reviewed)
+            setReviewedOverride(null)
             save.reset()
             reload()
           }}>โหลดจากชีตล่าสุด</Button>
       </div>
       {review.issue && <p className="biq-notice" role="status">{review.issue}</p>}
-      {sourcePreview.data?.preview_url && (
-        <section className="biq-source-preview" aria-label="ตัวอย่างเอกสารต้นฉบับ">
-          <div className="biq-source-preview-heading">
-            <strong>ต้นฉบับ · หน้า {sourcePreview.data.page_start ?? 1}{sourcePreview.data.page_end && sourcePreview.data.page_end !== sourcePreview.data.page_start ? `–${sourcePreview.data.page_end}` : ''}</strong>
-            <a href={sourcePreview.data.source_url} target="_blank" rel="noopener noreferrer">เปิดไฟล์ต้นฉบับ</a>
-          </div>
-          <iframe src={sourcePreview.data.preview_url} title={`ต้นฉบับ ${entry.filename}`} loading="lazy" />
-        </section>
-      )}
-      {sourcePreview.error && <p className="biq-notice biq-error" role="alert">โหลดภาพต้นฉบับไม่ได้: {sourcePreview.error.message}</p>}
-      {section === 'ocr' && !review.source_text && (
-        <p className="biq-notice" role="status">หน้านี้ไม่มีข้อความ OCR ให้แสดง เทียบต้นฉบับแล้วกรอกข้อมูลด้านล่างได้เลย</p>
-      )}
-      {section === 'ocr' && review.source_text && (
-        <details className="biq-source">
-          <summary>อ่านข้อความจาก OCR</summary>
-          <pre>{review.source_text}</pre>
-        </details>
-      )}
-      {groups.filter(({ fields }) => fields.length > 0).map(({ label, fields }) => (
-        <fieldset className="biq-fieldset" key={label}>
-          <legend>{label}</legend>
-          {editable ? (
-            <div className="biq-fields">
-              {fields.map(({ key, label: fieldLabel, kind }) => (
-                <label key={key}>
-                  {fieldLabel}
-                  {kind === 'checkbox' ? (
-                    <input className="ms-2" type="checkbox" checked={Boolean(changes[key] ?? review.values[key])}
-                      disabled={save.isPending || loading}
-                      onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.checked }))} />
-                  ) : key === 'entry_kind' ? (
-                    <select className="form-control" value={String(changes[key] ?? review.values[key] ?? 'invoice') || 'invoice'}
-                      disabled={save.isPending || loading}
-                      onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}>
-                      {bookingKinds(entry.category).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-                    </select>
-                  ) : <input
-                    className="form-control"
-                    type={kind === 'date' && previewDate(review.values[key]) && !/^\d{4}-\d{2}-\d{2}$/.test(previewDate(review.values[key])) ? 'text' : kind}
-                    step={kind === 'number' ? 'any' : undefined}
-                    value={baseValue(key)}
-                    disabled={save.isPending || loading}
-                    onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}
-                  />}
-                  {key === 'existing_move_name' && <small>เลข Invoice/Bill จาก SO, PO หรือ POS ใน Odoo</small>}
-                </label>
-              ))}
-            </div>
-          ) : (
-            <dl className="biq-fields">
-              {fields.map(({ key, label: fieldLabel, kind }) => {
-                const value = review.values[key]
-                return (
-                  <div key={key}>
-                    <dt>{fieldLabel}</dt>
-                    <dd>{kind === 'checkbox' ? (value ? 'ใช่' : 'ยังไม่ยืนยัน') : typeof value === 'number' && kind === 'number'
-                      ? value.toLocaleString('th-TH', { maximumFractionDigits: 8 })
-                      : String(value ?? '').trim() || '—'}</dd>
-                  </div>
-                )
-              })}
-            </dl>
-          )}
-        </fieldset>
-      ))}
-      {editable && (
-        <div className="biq-review-actions">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={reviewed} disabled={save.isPending || loading}
-              onChange={(event) => setReviewed(event.target.checked)} />
-            ตรวจรายการนี้แล้ว
-          </label>
-          <Button type="submit" disabled={!dirty || loading} isLoading={save.isPending}>บันทึกลงชีต</Button>
-        </div>
-      )}
-      <p className="biq-notice" role="status">{reviewNextStep}</p>
-      {save.error && <p className="biq-notice biq-error" role="alert">{save.error.message}</p>}
-      {editable && supportsTraining && (
-        <section className="biq-training">
-          {!showTraining ? (
-            <Button type="button" size="sm" variant="secondary" disabled={dirty || loading || save.isPending} onClick={() => {
-              setTemplateName(`${baseValue('counterparty_name') || 'คู่ค้า'} — ${entry.category === 'sale' ? 'ขาย' : 'ซื้อ'}`)
-              setTemplateJournal(baseValue('journal_code'))
-              setTemplateCategory(entry.category)
-              setTemplateKind(baseValue('entry_kind') || 'invoice')
-              setTemplateAccount(null)
-              setTemplateOffset(null)
-              setShowTraining(true)
-            }}>ตั้งต้นแบบ OCR จากแถวนี้</Button>
-          ) : (
-            <div className="biq-training-form">
-              <h4 ref={trainingHeading} tabIndex={-1}>ยืนยันต้นแบบ OCR</h4>
-              <label>ประเภทต้นแบบ<select className="form-select" value={templateCategory} onChange={(event) => {
-                setTemplateCategory(event.target.value)
-                setTemplateKind('invoice')
-                setTemplateJournal('')
-                setTemplateAccount(0)
-                setTemplateOffset(0)
-              }}>
-                {Object.entries(categoryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select></label>
-              <label>วิธีลงบัญชี<select className="form-select" value={templateKind} onChange={(event) => {
-                if ((event.target.value === 'entry') !== (templateKind === 'entry')) setTemplateJournal('')
-                setTemplateKind(event.target.value)
-              }}>
-                {bookingKinds(templateCategory).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-              </select></label>
-              <p>ระบบจะใช้ค่าที่แก้และบันทึกใน Review เป็นตัวอย่างสอน OCR สำหรับเลขที่เอกสาร วันที่ คู่ค้า เลขภาษี ยอดก่อน VAT และ VAT ในเอกสารชนิดเดียวกันครั้งถัดไป</p>
-              <dl className="biq-training-examples" aria-label="ตัวอย่างข้อมูลที่จะใช้สอน OCR">
-                {[
-                  ['เลขที่เอกสาร', 'number'], ['วันที่', 'date'], ['ชื่อคู่ค้า', 'counterparty_name'],
-                  ['เลขภาษีคู่ค้า', 'counterparty_tax_id'], ['ยอดก่อน VAT', 'untaxed'], ['VAT', 'vat'],
-                ].map(([label, key]) => <div key={key}><dt>{label}</dt><dd>{baseValue(key) || 'ยังไม่มีข้อมูล'}</dd></div>)}
-              </dl>
-              {dirty && <p className="biq-error">มีการแก้ไขที่ยังไม่บันทึกลง Sheet กดบันทึกลงชีต แล้วกลับมายืนยันต้นแบบในส่วนนี้</p>}
-              {trainingOptions.isPending && <p role="status">กำลังโหลด Journal และผังบัญชีบริษัท…</p>}
-              {trainingOptions.error && <div role="alert">
-                <p className="biq-error">{trainingOptions.error.message}</p>
-                <Button type="button" size="sm" variant="secondary" onClick={() => void trainingOptions.refetch()}>ลองโหลด Journal และบัญชีอีกครั้ง</Button>
-              </div>}
-              {trainingOptions.data && !templateJournal && <p role="status">เลือก Journal เพื่อเปิดปุ่มบันทึกต้นแบบ</p>}
-              {!baseValue('date') && <p role="status">กรอกวันที่เอกสารใน Preview แล้วบันทึกลงชีตก่อนยืนยันต้นแบบ</p>}
-              {trainingOptions.data && !accountsReady && <p role="status">เลือกบัญชีเดบิตและเครดิตคนละบัญชีเพื่อบันทึกต้นแบบ</p>}
-              {train.isPending && <p role="status">กำลังบันทึกต้นแบบ OCR…</p>}
-              <label>ชื่อต้นแบบ<input className="form-control" value={templateName} maxLength={120} onChange={(event) => setTemplateName(event.target.value)} /></label>
-              <label>ตำแหน่งเลขที่เอกสาร<input className="form-control" value={numberGuidance} maxLength={500} onChange={(event) => setNumberGuidance(event.target.value)} /></label>
-              <label>คำแนะนำการอ่านเอกสาร<textarea className="form-control" rows={2} maxLength={2000} value={extractionGuidance} onChange={(event) => setExtractionGuidance(event.target.value)} placeholder="เช่น อ่านวันที่บนหัวใบกำกับ ไม่ใช้วันที่ส่งสินค้า" /></label>
-              <label>Journal<select className="form-select" value={templateJournal} onChange={(event) => setTemplateJournal(event.target.value)}>
-                <option value="">เลือก Journal</option>{trainingOptions.data?.journals.filter((item) => item.type === journalType).map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
-              </select></label>
-              <label>บัญชีหลัก ({templateCategory === 'sale' ? 'เครดิต' : 'เดบิต'})<select className="form-select" value={templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateAccount(Number(event.target.value))}>
-                <option value="">เลือกบัญชีหลัก</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </select></label>
-              <label>บัญชีคู่รายการ ({templateCategory === 'sale' ? 'เดบิต' : 'เครดิต'})<select className="form-select" value={templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateOffset(Number(event.target.value))}>
-                <option value="">เลือกบัญชีคู่รายการ</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </select></label>
-              <div className="biq-review-actions">
-                <Button type="button" variant="ghost" onClick={() => { setShowTraining(false); train.reset() }}>ยกเลิก</Button>
-                <Button type="button" disabled={!trainingOptions.data || !templateName.trim() || !templateJournal || !accountsReady || !/^\d{4}-\d{2}-\d{2}$/.test(baseValue('date')) || dirty || train.isPending}
-                  isLoading={train.isPending} onClick={() => train.mutate({
-                    name: templateName.trim(), category: templateCategory,
-                    partner_tax_id: baseValue('counterparty_tax_id'), partner_name: baseValue('counterparty_name'),
-                    number_guidance: numberGuidance, extraction_guidance: extractionGuidance,
-                    field_examples: {
-                      document_number: baseValue('number'),
-                      document_date: baseValue('date'),
-                      counterparty_tax_id: baseValue('counterparty_tax_id'),
-                      counterparty_name: baseValue('counterparty_name'),
-                      amount_untaxed: baseValue('untaxed'),
-                      vat_amount: baseValue('vat'),
-                      total_amount: baseValue('total'),
-                    },
-                    journal_code: templateJournal,
-                    account_id: (templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id) || false,
-                    offset_account_id: (templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id) || false,
-                    entry_kind: templateKind,
-                  })}>บันทึกต้นแบบบริษัท</Button>
+      <div className="biq-review-workspace">
+        <div className="biq-review-original">
+          {sourcePreview.isPending && <p role="status">กำลังโหลดต้นฉบับ…</p>}
+          {sourcePreview.data?.preview_url && (
+            <section className="biq-source-preview" aria-label="ตัวอย่างเอกสารต้นฉบับ">
+              <div className="biq-source-preview-heading">
+                <strong>ต้นฉบับ · หน้า {sourcePreview.data.page_start ?? 1}{sourcePreview.data.page_end && sourcePreview.data.page_end !== sourcePreview.data.page_start ? `–${sourcePreview.data.page_end}` : ''}</strong>
+                <a href={sourcePreview.data.source_url} target="_blank" rel="noopener noreferrer">เปิดไฟล์ต้นฉบับ</a>
               </div>
-              {train.error && <p className="biq-error" role="alert">{train.error.message}</p>}
-              {train.isSuccess && <p className="biq-notice" role="status">บันทึกต้นแบบแล้ว ใช้กับเอกสารใหม่ที่ตรงกับคู่ค้าและประเภทนี้ได้ เลือกแถวถัดไปได้เลย</p>}
+              <iframe src={sourcePreview.data.preview_url} title={`ต้นฉบับ ${entry.filename}`} loading="lazy" />
+            </section>
+          )}
+          {sourcePreview.error && <p className="biq-notice biq-error" role="alert">โหลดภาพต้นฉบับไม่ได้: {sourcePreview.error.message}</p>}
+          {section !== 'accounting' && !review.source_text && (
+            <p className="biq-notice" role="status">หน้านี้ไม่มีข้อความ OCR ให้แสดง เทียบต้นฉบับแล้วกรอกข้อมูลในแบบฟอร์มได้เลย</p>
+          )}
+          {section !== 'accounting' && review.source_text && (
+            <details className="biq-source">
+              <summary>อ่านข้อความจาก OCR</summary>
+              <pre>{review.source_text}</pre>
+            </details>
+          )}
+        </div>
+        <div className="biq-review-data">
+          {groups.filter(({ fields }) => fields.length > 0).map(({ label, fields }) => (
+            <fieldset className="biq-fieldset" key={label}>
+              <legend>{label}</legend>
+              {editable ? (
+                <div className="biq-fields">
+                  {fields.map(({ key, label: fieldLabel, kind }) => (
+                    <label key={key}>
+                      {fieldLabel}
+                      {kind === 'checkbox' ? (
+                        <input className="ms-2" type="checkbox" checked={Boolean(changes[key] ?? review.values[key])}
+                          disabled={busy}
+                          onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.checked }))} />
+                      ) : key === 'entry_kind' ? (
+                        <select className="form-control" value={String(changes[key] ?? review.values[key] ?? 'invoice') || 'invoice'}
+                          disabled={busy}
+                          onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}>
+                          {bookingKinds(entry.category).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                        </select>
+                      ) : <input
+                        className="form-control"
+                        type={kind === 'date' && previewDate(review.values[key]) && !/^\d{4}-\d{2}-\d{2}$/.test(previewDate(review.values[key])) ? 'text' : kind}
+                        step={kind === 'number' ? 'any' : undefined}
+                        placeholder={section !== 'accounting' ? 'อ่านไม่พบ' : undefined}
+                        value={baseValue(key)}
+                        disabled={busy}
+                        onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}
+                      />}
+                      {key === 'existing_move_name' && <small>เลข Invoice/Bill จาก SO, PO หรือ POS ใน Odoo</small>}
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <dl className="biq-fields">
+                  {fields.map(({ key, label: fieldLabel, kind }) => {
+                    const value = review.values[key]
+                    return (
+                      <div key={key}>
+                        <dt>{fieldLabel}</dt>
+                        <dd>{kind === 'checkbox' ? (value ? 'ใช่' : 'ยังไม่ยืนยัน') : typeof value === 'number' && kind === 'number'
+                          ? value.toLocaleString('th-TH', { maximumFractionDigits: 8 })
+                          : String(value ?? '').trim() || 'อ่านไม่พบ'}</dd>
+                      </div>
+                    )
+                  })}
+                </dl>
+              )}
+            </fieldset>
+          ))}
+          {editable && !showTraining && (
+            <div className="biq-review-actions">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={reviewed} disabled={busy}
+                  onChange={(event) => setReviewedOverride(event.target.checked)} />
+                ตรวจรายการนี้แล้ว
+              </label>
+              <Button type="submit" disabled={!dirty || busy} isLoading={save.isPending}>บันทึกลงชีต</Button>
             </div>
           )}
-        </section>
-      )}
+          {(!showTraining || busy) && <p className="biq-notice" role="status">{reviewNextStep}</p>}
+          {save.error && <p className="biq-notice biq-error" role="alert">{save.error.message}</p>}
+          {editable && supportsTraining && showTraining && (
+            <section className="biq-training">
+                <div className="biq-training-form">
+                  <h4>กฎการอ่านและลงบัญชี</h4>
+                  <p>ประเภทเอกสารที่อัปโหลด · {categoryLabels[templateCategory] ?? templateCategory}</p>
+                  <label>วิธีลงบัญชี<select className="form-select" disabled={busy} value={templateKind} onChange={(event) => {
+                    if ((event.target.value === 'entry') !== (templateKind === 'entry')) setTemplateJournal('')
+                    setTemplateKind(event.target.value)
+                  }}>
+                    {bookingKinds(templateCategory).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                  </select></label>
+                  <p>ค่าที่ตรวจด้านบนจะใช้เป็นตัวอย่างสำหรับเอกสารรูปแบบเดียวกัน</p>
+                  <dl className="biq-training-examples" aria-label="ตัวอย่างข้อมูลที่จะใช้สอน OCR">
+                    {[
+                      ['เลขที่เอกสาร', 'number'], ['วันที่', 'date'], ['ชื่อคู่ค้า', 'counterparty_name'],
+                      ['เลขภาษีคู่ค้า', 'counterparty_tax_id'], ['ยอดก่อน VAT', 'untaxed'], ['VAT', 'vat'],
+                    ].map(([label, key]) => <div key={key}><dt>{label}</dt><dd>{baseValue(key) || 'ยังไม่มีข้อมูล'}</dd></div>)}
+                  </dl>
+                  {trainingOptions.isPending && <p role="status">กำลังโหลด Journal และผังบัญชีบริษัท…</p>}
+                  {trainingOptions.error && <div role="alert">
+                    <p className="biq-error">{trainingOptions.error.message}</p>
+                    <Button type="button" size="sm" variant="secondary" onClick={() => void trainingOptions.refetch()}>ลองโหลด Journal และบัญชีอีกครั้ง</Button>
+                  </div>}
+                  {trainingOptions.data && !!missingTemplateFields.length && <p className="biq-notice" role="status">
+                    ก่อนยืนยัน กรุณาระบุ {missingTemplateFields.join(' · ')}
+                  </p>}
+                  <label>ชื่อต้นแบบ<input className="form-control" disabled={busy} value={name} maxLength={120} onChange={(event) => setTemplateName(event.target.value)} /></label>
+                  <label>ตำแหน่งเลขที่เอกสาร<input className="form-control" disabled={busy} value={numberGuidance} maxLength={500} placeholder="เช่น เลขที่พิมพ์ในกรอบเดียวกับวันที่" onChange={(event) => setNumberGuidance(event.target.value)} /></label>
+                  <label>คำแนะนำการอ่านเอกสาร<textarea className="form-control" disabled={busy} rows={2} maxLength={2000} value={extractionGuidance} onChange={(event) => setExtractionGuidance(event.target.value)} placeholder="เช่น อ่านวันที่บนหัวใบกำกับ ไม่ใช้วันที่ส่งสินค้า" /></label>
+                  <label>Journal<select className="form-select" disabled={busy} value={validJournal ? journal : ''} onChange={(event) => setTemplateJournal(event.target.value)}>
+                    <option value="">เลือก Journal</option>{trainingOptions.data?.journals.filter((item) => item.type === journalType).map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
+                  </select></label>
+                  <label>บัญชีหลัก ({templateCategory === 'sale' ? 'เครดิต' : 'เดบิต'})<select className="form-select" disabled={busy} value={templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateAccount(Number(event.target.value))}>
+                    <option value="">เลือกบัญชีหลัก</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                  </select></label>
+                  <label>บัญชีคู่รายการ ({templateCategory === 'sale' ? 'เดบิต' : 'เครดิต'})<select className="form-select" disabled={busy} value={templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateOffset(Number(event.target.value))}>
+                    <option value="">เลือกบัญชีคู่รายการ</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                  </select></label>
+                  <div className="biq-review-actions">
+                    <Button type="button" variant="ghost" disabled={busy} onClick={() => { setSection('ocr'); train.reset() }}>ยกเลิก</Button>
+                    <Button type="button" disabled={!trainingOptions.data || missingTemplateFields.length > 0 || busy}
+                      isLoading={train.isPending} onClick={() => train.mutate({
+                        name: name.trim(), category: templateCategory,
+                        partner_tax_id: baseValue('counterparty_tax_id'), partner_name: baseValue('counterparty_name'),
+                        number_guidance: numberGuidance, extraction_guidance: extractionGuidance,
+                        field_examples: {
+                          document_number: baseValue('number'),
+                          document_date: baseValue('date'),
+                          counterparty_tax_id: baseValue('counterparty_tax_id'),
+                          counterparty_name: baseValue('counterparty_name'),
+                          amount_untaxed: baseValue('untaxed'),
+                          vat_amount: baseValue('vat'),
+                          total_amount: baseValue('total'),
+                        },
+                        journal_code: journal,
+                        account_id: (templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id) || false,
+                        offset_account_id: (templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id) || false,
+                        entry_kind: templateKind,
+                      })}>{dirty ? 'ยืนยันต้นแบบและบันทึกลงชีต' : 'ยืนยันต้นแบบ'}</Button>
+                  </div>
+                  {train.error && !save.error && <p className="biq-error" role="alert">
+                    {save.isSuccess ? 'บันทึกชีตแล้ว แต่บันทึกต้นแบบไม่สำเร็จ' : 'บันทึกต้นแบบไม่สำเร็จ'} · {train.error.message}
+                  </p>}
+                  {train.isSuccess && <p className="biq-notice" role="status">บันทึกต้นแบบแล้ว ใช้กับเอกสารใหม่ที่ตรงกับคู่ค้าและประเภทนี้ได้ เลือกแถวถัดไปได้เลย</p>}
+                </div>
+            </section>
+          )}
+        </div>
+      </div>
     </form>
   )
 }
 
-export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
+export function BillingReviewCard({ jobId, staff, editable, trainingMode, onChange }: Props) {
   const queryClient = useQueryClient()
   const [section, setSection] = useState<Section>('ocr')
   const [cursor, setCursor] = useState(0)
+  const [showSamples, setShowSamples] = useState(false)
   const [savedId, setSavedId] = useState<number | null>(null)
   const [checkedIds, setCheckedIds] = useState<number[]>([])
   const [formDirty, setFormDirty] = useState(false)
@@ -371,6 +377,7 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
     refetchInterval: 10_000,
   })
   const samples = useQuery({
+    enabled: showSamples,
     queryKey: ['billing-review-representatives', staff, jobId],
     queryFn: () => billingIntakeRequest<{ representatives: Representative[] }>('review-representatives', {
       headers: { 'X-Intake-Job': jobId },
@@ -381,7 +388,7 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
   const detail = useQuery({
     queryKey: detailKey,
     enabled: !!active,
-    queryFn: () => reviewRequest<Review>(staff, jobId, `/${active?.id}`),
+    queryFn: ({ signal }) => reviewRequest<Review>(staff, jobId, `/${active?.id}`, undefined, signal),
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -408,23 +415,24 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
     const openEntry = (event: Event) => {
       const id = (event as CustomEvent<{ id?: number }>).detail?.id
       if (!Number.isInteger(id) || !id || id < 1) return
+      if (formDirty && !window.confirm('ละทิ้งค่าที่ยังไม่ได้บันทึกและเปิดเอกสารอื่นหรือไม่?')) return
       setActive(null)
       setRequestedEntryId(id)
       setCursor(Math.max(0, id - 1))
     }
     window.addEventListener('billing-review-entry', openEntry)
     return () => window.removeEventListener('billing-review-entry', openEntry)
-  }, [])
+  }, [formDirty])
 
   useEffect(() => {
     if (!requestedEntryId || !queue.data) return
     const row = queue.data.rows.find((entry) => entry.id === requestedEntryId)
     if (row) {
       setActive(row)
-      setSection('ocr')
+      setSection(trainingMode && editable && !row.reviewed ? 'training' : 'ocr')
       setRequestedEntryId(null)
     }
-  }, [queue.data, requestedEntryId])
+  }, [queue.data, requestedEntryId, trainingMode, editable])
 
   async function refresh(updated: Review) {
     queryClient.setQueryData(detailKey, updated)
@@ -433,6 +441,20 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
   }
 
   const selected = queue.data?.rows.find((entry) => entry.id === active?.id) ?? active
+  const queueRows = queue.data?.rows ?? []
+  const activeIndex = queueRows.findIndex((row) => row.id === active?.id)
+
+  function selectEntry(entry: Entry) {
+    if (entry.id === active?.id || !canLeaveEntry()) return
+    setSavedId(null)
+    setActive(entry)
+    setSection(trainingMode && editable && !entry.reviewed ? 'training' : 'ocr')
+  }
+
+  function canLeaveEntry() {
+    return !formDirty || window.confirm('ละทิ้งค่าที่ยังไม่ได้บันทึกและออกจากเอกสารนี้หรือไม่?')
+  }
+
   const bulkReady = staff && editable && !!queue.data?.rows.length
   const bulkDisabled = formDirty || bulk.isPending || !!queue.error
   const pageIds = queue.data?.rows.filter((row) => row.selectable && !row.reviewed).map(({ id }) => id) ?? []
@@ -454,7 +476,15 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
       {queue.isPending && <p role="status">กำลังโหลดรายการ OCR…</p>}
       {queue.error && <p className="biq-notice biq-error" role="alert">{queue.error.message}</p>}
       {queue.data?.rows.length === 0 && <p className="biq-empty">รายการจะปรากฏหลังจาก OCR และซิงก์ชีตเสร็จ</p>}
-      {!!samples.data?.representatives?.length && (
+      {!!queueRows.length && <div className="biq-queue-toolbar">
+        <span>{queueRows.length} เอกสารในหน้านี้</span>
+        <Button type="button" size="sm" variant="ghost" aria-expanded={showSamples}
+          onClick={() => setShowSamples((open) => !open)}>{showSamples ? 'ซ่อนตัวอย่าง' : 'ดูตัวอย่างตามชนิดเอกสาร'}</Button>
+      </div>}
+      {showSamples && samples.isPending && <p role="status">กำลังโหลดตัวอย่าง…</p>}
+      {showSamples && samples.error && <p className="biq-notice biq-error" role="alert">{samples.error.message}</p>}
+      {showSamples && samples.isSuccess && !samples.data.representatives.length && <p className="biq-empty">ยังไม่มีตัวอย่างในงวดนี้</p>}
+      {showSamples && !!samples.data?.representatives?.length && (
         <section className="biq-training-samples" aria-label="ตัวอย่างเอกสารแต่ละประเภท">
           <h3>ตัวอย่างเอกสารในงวดนี้</h3>
           <p>แสดงหนึ่งรายการต่อชนิดเอกสาร พร้อมภาพต้นฉบับและขาบัญชีที่ระบบเตรียมไว้</p>
@@ -468,7 +498,7 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
                 <iframe src={item.preview_url} title={`ตัวอย่าง ${item.filename}`} loading="lazy" />
                 <dl>
                   <div><dt>เอกสาร</dt><dd>{item.label || item.filename}</dd></div>
-                  <div><dt>คู่ค้า</dt><dd>{item.partner || '—'}</dd></div>
+                  <div><dt>คู่ค้า</dt><dd>{item.partner || 'อ่านไม่พบ'}</dd></div>
                   <div><dt>Journal / บัญชี</dt><dd>{item.journal_code || 'ตามค่าเริ่มต้น'} · {item.account || 'ยังไม่ระบุ'}</dd></div>
                 </dl>
               </article>
@@ -537,8 +567,7 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
                   <button type="button" className="biq-entry" aria-pressed={active?.id === entry.id}
                     onClick={(event) => {
                       entryButton.current = event.currentTarget
-                      setSavedId(null)
-                      setActive(entry)
+                      selectEntry(entry)
                     }}>
                     <i className="bi bi-file-earmark-text biq-file-icon" aria-hidden="true" />
                     <span className="biq-entry-name">
@@ -555,9 +584,9 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
             </ul>
             {(cursor > 0 || queue.data.next) && (
               <nav className="biq-pagination" aria-label="หน้าเอกสาร">
-                {cursor > 0 && <Button variant="ghost" onClick={() => { setActive(null); setCursor(0) }}>หน้าแรก</Button>}
+                {cursor > 0 && <Button variant="ghost" onClick={() => { if (canLeaveEntry()) { setActive(null); setCursor(0) } }}>หน้าแรก</Button>}
                 {!!queue.data.next && <Button variant="ghost" onClick={() => {
-                  if (!queue.data?.next) return
+                  if (!queue.data?.next || !canLeaveEntry()) return
                   setActive(null)
                   setCursor(queue.data.next)
                 }}>หน้าถัดไป</Button>}
@@ -569,14 +598,20 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
             <section className="biq-detail" aria-label="รายละเอียดรายการ">
               <div className="biq-detail-heading">
                 <h3 ref={detailTitle} tabIndex={-1}>{selected.label || selected.filename}</h3>
-                <button type="button" className="biq-close" aria-label="ปิดรายละเอียด"
-                  onClick={() => { setActive(null); entryButton.current?.focus() }}><i className="bi bi-x-lg" aria-hidden="true" /></button>
+                <div className="biq-document-nav" role="group" aria-label="เปลี่ยนเอกสาร">
+                  <button type="button" className="biq-close" aria-label="เอกสารก่อนหน้า" disabled={activeIndex <= 0}
+                    onClick={() => selectEntry(queueRows[activeIndex - 1])}><i className="bi bi-chevron-left" aria-hidden="true" /></button>
+                  <button type="button" className="biq-close" aria-label="เอกสารถัดไป" disabled={activeIndex < 0 || activeIndex >= queueRows.length - 1}
+                    onClick={() => selectEntry(queueRows[activeIndex + 1])}><i className="bi bi-chevron-right" aria-hidden="true" /></button>
+                  <button type="button" className="biq-close" aria-label="ปิดรายละเอียด"
+                    onClick={() => { if (canLeaveEntry()) { setActive(null); entryButton.current?.focus() } }}><i className="bi bi-x-lg" aria-hidden="true" /></button>
+                </div>
               </div>
               {detail.isFetching && !detail.data && <p role="status">กำลังอ่านแถวในชีต…</p>}
               {detail.error && <p className="biq-notice biq-error" role="alert">{detail.error.message}</p>}
               {savedId === selected.id && <p className="biq-notice" role="status">บันทึกลงชีตแล้ว ระบบจะซิงก์เข้า Billing อัตโนมัติ</p>}
               {detail.data && (
-                <ReviewForm key={`${selected.id}:${detail.data.revision}`} jobId={jobId} staff={staff}
+                <ReviewForm key={selected.id} jobId={jobId} staff={staff}
                   entry={selected} review={detail.data} editable={editable && detail.data.editable !== false}
                   refresh={refresh} reload={() => { setSavedId(null); void detail.refetch() }} loading={detail.isFetching || bulk.isPending}
                   section={section} setSection={setSection} onDirtyChange={setFormDirty} />

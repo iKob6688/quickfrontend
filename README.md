@@ -3,7 +3,13 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.19`
+**Current frontend version:** `0.1.21`
+
+### Version 0.1.21 — OCR training workspace
+
+- Choose regular intake or OCR training before selecting files. Review keeps the source and editable fields together, with a responsive layout and document navigation.
+- Confirm a template from the same review using the uploaded category, corrected examples, Journal, and both accounts. Unsaved values are written to Review before the template is saved. Existing Odoo posting remains a separate action.
+- Run the browser fixture with `npm run dev -- --port 4175` and `node scripts/test-billing-training-ui.mjs`. Set `IACC_CHROMIUM_PATH` to an installed Chromium executable if the Playwright-managed browser is unavailable.
 
 ### Version 0.1.19 — visible training upload action
 
