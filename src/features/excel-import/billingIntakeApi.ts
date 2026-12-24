@@ -63,10 +63,10 @@ export type TrainingOptions = {
   accounts: { id: number; code: string; label: string }[]
 }
 
-export function saveBillingTrainingTemplate(jobId: string, data: Record<string, unknown>) {
+export function saveBillingTrainingTemplate(jobId: string, data: Record<string, unknown>, staff = false) {
   return billingIntakeRequest<{ template: TrainingOptions['templates'][number] }>('training', {
     method: 'POST',
     headers: { 'X-Intake-Job': jobId, 'X-Intake-Request': 'training' },
     data,
-  }, true)
+  }, staff)
 }

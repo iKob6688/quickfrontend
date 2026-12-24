@@ -247,13 +247,13 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
               <Card className="biq-card" header={<h2>อัปโหลดเอกสาร</h2>}>
                 {job.can_upload ? (
                   <form className="biq-upload" onSubmit={submit}>
-                    {staff && (job.supports_review || job.supports_accounting_setup) && (
+                    {(job.supports_review || job.supports_accounting_setup) && (
                       <div className="biq-review-modes" role="group" aria-label="วัตถุประสงค์การอัปโหลด">
                         <Button type="button" size="sm" variant={uploadPurpose === 'regular' ? 'primary' : 'ghost'} aria-pressed={uploadPurpose === 'regular'} onClick={() => setUploadPurpose('regular')}>อัปโหลดเอกสารงวดนี้</Button>
                         <Button type="button" size="sm" variant={uploadPurpose === 'training' ? 'primary' : 'ghost'} aria-pressed={uploadPurpose === 'training'} onClick={() => setUploadPurpose('training')}>อัปโหลดเอกสารฝึก</Button>
                       </div>
                     )}
-                    {uploadPurpose === 'training' && <p className="biq-notice">เลือกเอกสารตัวอย่างที่ตรวจต้นฉบับได้ หลัง OCR ให้เปิดรายการ แก้ค่าให้ถูก แล้วกด “บันทึกเอกสารนี้เป็นต้นแบบบริษัท” เพื่อใช้กับเอกสารคู่ค้าและชนิดเดียวกันในครั้งถัดไป</p>}
+                    {uploadPurpose === 'training' && <p className="biq-notice">เลือกเอกสารตัวอย่างที่ตรวจต้นฉบับได้ หลัง OCR เปิด Review แก้ข้อมูลให้ตรงต้นฉบับ แล้วบันทึกเป็นต้นแบบบริษัท เพื่อใช้กับคู่ค้าและชนิดเดียวกันในครั้งถัดไป</p>}
                     <label>
                       ประเภทเอกสารสำหรับไฟล์ที่ส่ง
                       <select className="form-select" value={category} disabled={upload.isPending}

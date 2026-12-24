@@ -96,11 +96,11 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
   const trainingOptions = useQuery({
     queryKey: ['billing-training-options', jobId],
     queryFn: () => billingIntakeRequest<TrainingOptions>('training', { headers: { 'X-Intake-Job': jobId } }, true),
-    enabled: staff && showTraining && (entry.category === 'sale' || entry.category === 'purchase'),
+    enabled: showTraining && (entry.category === 'sale' || entry.category === 'purchase'),
     retry: false,
   })
   const train = useMutation({
-    mutationFn: (data: Record<string, unknown>) => saveBillingTrainingTemplate(jobId, data),
+    mutationFn: (data: Record<string, unknown>) => saveBillingTrainingTemplate(jobId, data, staff),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['billing-training-options', jobId] })
     },
@@ -108,7 +108,7 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
   const sourcePreview = useQuery({
     queryKey: ['billing-review-preview', jobId, entry.id],
     queryFn: () => billingIntakeRequest<SourcePreview>(`review-preview/${entry.id}`, { headers: { 'X-Intake-Job': jobId } }, true),
-    enabled: staff,
+    enabled: true,
     retry: false,
   })
 
@@ -217,7 +217,7 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
           <Button type="submit" disabled={!dirty || loading} isLoading={save.isPending}>บันทึกลงชีต</Button>
         </div>
       )}
-      {editable && staff && (entry.category === 'sale' || entry.category === 'purchase') && (
+      {editable && (entry.category === 'sale' || entry.category === 'purchase') && (
         <section className="biq-training">
           {!showTraining ? (
             <Button type="button" size="sm" variant="ghost" onClick={() => {
@@ -282,10 +282,9 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
     queryKey: ['billing-review', staff, jobId, cursor],
     queryFn: async () => {
       const page = await reviewRequest<Queue>(staff, jobId, `?after=${cursor}`)
-      if (!staff) return page
       const sample = await billingIntakeRequest<{ representatives: Representative[] }>('review-representatives', {
         headers: { 'X-Intake-Job': jobId },
-      }, true)
+      }, staff)
       return { ...page, representatives: sample.representatives }
     },
     retry: false,

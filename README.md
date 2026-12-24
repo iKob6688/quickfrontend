@@ -7,7 +7,7 @@ It talks to a middleware backend over JSON APIs, supports offline-first usage, a
 
 ### Version 0.1.18 — company training templates and source previews
 
-- Excel Import has a training upload mode. Review one corrected purchase/sale sample, save its document-number location guidance and company Journal/account mapping as a reusable template. Templates match the company, document direction and verified counterparty tax ID or name.
+- Excel Import has a training upload mode for authenticated staff workspaces and valid, short-lived Billing intake sessions. Review one corrected purchase/sale sample, save its document-number location guidance and company Journal/account mapping as a reusable template. Templates match the company, document direction and verified counterparty tax ID or name.
 - Saved templates add company-approved guidance to later OCR interpretation and prefill Journal, main account, offset account and payment/document kind for matching documents. They do not mark new rows reviewed or bypass tax, period, partner or duplicate checks.
 - Review shows the Google Drive original and page range beside OCR fields. The period overview shows one source preview per observed document category/type with the suggested Journal and account.
 - Bulk Review reports likely duplicate partner/reference matches before confirming rows. Corrected Review values still write to the period Google Sheet and sync through Billing's existing Odoo worker.
