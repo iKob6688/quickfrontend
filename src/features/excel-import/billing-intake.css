@@ -122,6 +122,8 @@
 .biq-file-icon { color: var(--biq-blue); font-size: 1.1rem; }
 .biq-pagination, .biq-review-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .65rem; margin-top: .5rem; }
 .biq-review-modes { display: flex; flex-wrap: wrap; gap: .35rem; }
+.biq-upload-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.biq-upload-header h2 { margin: 0; }
 .biq-source-preview { display: grid; gap: .5rem; min-width: 0; padding: .7rem; border: 1px solid var(--biq-line); border-radius: .7rem; background: #fff; }
 .biq-source-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .biq-source-preview iframe { width: 100%; height: min(62vh, 38rem); border: 0; background: #f1f5f9; }

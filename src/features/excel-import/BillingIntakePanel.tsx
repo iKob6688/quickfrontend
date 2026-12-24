@@ -244,7 +244,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                 onChange={() => queryClient.invalidateQueries({ queryKey })} />
             )}
             {!submitted && job.can_manage !== false && (
-              <Card className="biq-card" header={<h2>อัปโหลดเอกสาร</h2>}>
+              <Card className="biq-card" header={<div className="biq-upload-header"><h2>อัปโหลดเอกสาร</h2>{job.can_upload && <Button type="button" size="sm" variant={uploadPurpose === 'training' ? 'primary' : 'ghost'} aria-pressed={uploadPurpose === 'training'} onClick={() => setUploadPurpose('training')}>อัปโหลด Training</Button>}</div>}>
                 {job.can_upload ? (
                   <form className="biq-upload" onSubmit={submit}>
                     {(job.supports_review || job.supports_accounting_setup) && (

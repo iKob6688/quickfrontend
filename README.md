@@ -3,7 +3,11 @@
 Quickfront18 is a React 18 + Vite + TypeScript frontend for Thai SME accounting on top of Odoo 18 Community.  
 It talks to a middleware backend over JSON APIs, supports offline-first usage, and integrates with LINE LIFF.
 
-**Current frontend version:** `0.1.18`
+**Current frontend version:** `0.1.19`
+
+### Version 0.1.19 — visible training upload action
+
+- Added a prominent **อัปโหลด Training** button in the upload card header so the action remains visible regardless of the review capability flags returned for the workspace.
 
 ### Version 0.1.18 — company training templates and source previews
 
