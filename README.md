@@ -1214,3 +1214,7 @@ Current status:
 - Totals logic is centralized in `src/lib/salesOrderTotals.ts`.
 - Destructive actions now use in-app confirmation modals instead of browser confirm dialogs.
 - Remaining work, if any, should happen in the backend Odoo controller layer rather than by reintroducing duplicate frontend logic.
+
+### เตรียมข้อมูล OCR ลง Google Sheet
+
+เปิดแถวใน Review แล้วเทียบข้อมูลกับไฟล์ต้นฉบับ หากไม่มีข้อความ OCR ให้กรอกเลขเอกสาร วันที่ คู่ค้า เลขภาษี และยอดจากต้นฉบับ แล้วกด **บันทึกลงชีต** จากนั้นเลือก **บันทึกเอกสารนี้เป็นต้นแบบบริษัท** เพื่อใช้ค่าที่ตรวจแล้วกับเอกสารครั้งถัดไป การเลือก Journal และบัญชีในต้นแบบมีผลกับต้นแบบเท่านั้น รายการ Review โหลดได้แม้ส่วนตัวอย่าง Training ใช้งานไม่ได้

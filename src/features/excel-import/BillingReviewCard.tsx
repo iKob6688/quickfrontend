@@ -74,6 +74,9 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
   const [changes, setChanges] = useState<Record<string, Cell>>({})
   const [reviewed, setReviewed] = useState(review.reviewed)
   const [showTraining, setShowTraining] = useState(false)
+  const [templateJournal, setTemplateJournal] = useState('')
+  const [templateAccount, setTemplateAccount] = useState<number | null>(null)
+  const [templateOffset, setTemplateOffset] = useState<number | null>(null)
   const [templateName, setTemplateName] = useState('')
   const [numberGuidance, setNumberGuidance] = useState('อ่านเลขที่พิมพ์ในกรอบเลขที่เอกสารใกล้วันที่ ไม่ใช้ลายมือหรือเลขอ้างอิงที่เขียนริมเอกสาร')
   const [extractionGuidance, setExtractionGuidance] = useState('')
@@ -154,6 +157,9 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
         </section>
       )}
       {sourcePreview.error && <p className="biq-notice biq-error" role="alert">โหลดภาพต้นฉบับไม่ได้: {sourcePreview.error.message}</p>}
+      {section === 'ocr' && !review.source_text && (
+        <p className="biq-notice" role="status">หน้านี้ไม่มีข้อความ OCR ให้แสดง เทียบต้นฉบับแล้วกรอกข้อมูลด้านล่างได้เลย</p>
+      )}
       {section === 'ocr' && review.source_text && (
         <details className="biq-source">
           <summary>อ่านข้อความจาก OCR</summary>
@@ -222,6 +228,9 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
           {!showTraining ? (
             <Button type="button" size="sm" variant="ghost" onClick={() => {
               setTemplateName(`${baseValue('counterparty_name') || 'คู่ค้า'} — ${entry.category === 'sale' ? 'ขาย' : 'ซื้อ'}`)
+              setTemplateJournal(baseValue('journal_code'))
+              setTemplateAccount(null)
+              setTemplateOffset(null)
               setShowTraining(true)
             }}>บันทึกเอกสารนี้เป็นต้นแบบบริษัท</Button>
           ) : (
@@ -240,18 +249,18 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
               <label>ชื่อต้นแบบ<input className="form-control" value={templateName} maxLength={120} onChange={(event) => setTemplateName(event.target.value)} /></label>
               <label>ตำแหน่งเลขที่เอกสาร<input className="form-control" value={numberGuidance} maxLength={500} onChange={(event) => setNumberGuidance(event.target.value)} /></label>
               <label>คำแนะนำการอ่านเอกสาร<textarea className="form-control" rows={2} maxLength={2000} value={extractionGuidance} onChange={(event) => setExtractionGuidance(event.target.value)} placeholder="เช่น อ่านวันที่บนหัวใบกำกับ ไม่ใช้วันที่ส่งสินค้า" /></label>
-              <label>Journal<select className="form-select" value={baseValue('journal_code')} onChange={(event) => setChanges((current) => ({ ...current, journal_code: event.target.value }))}>
+              <label>Journal<select className="form-select" value={templateJournal} onChange={(event) => setTemplateJournal(event.target.value)}>
                 <option value="">เลือก Journal</option>{trainingOptions.data?.journals.filter((item) => item.type === (entry.category === 'sale' ? 'sale' : 'purchase')).map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
               </select></label>
-              <label>บัญชีหลัก<select className="form-select" value={trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code'))?.id ?? ''} onChange={(event) => setChanges((current) => ({ ...current, account_code: trainingOptions.data?.accounts.find((item) => item.id === Number(event.target.value))?.code ?? '' }))}>
+              <label>บัญชีหลัก<select className="form-select" value={templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateAccount(Number(event.target.value))}>
                 <option value="">ใช้บัญชีที่เลือกใน Review</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select></label>
-              <label>บัญชีคู่รายการ<select className="form-select" value={trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code'))?.id ?? ''} onChange={(event) => setChanges((current) => ({ ...current, offset_code: trainingOptions.data?.accounts.find((item) => item.id === Number(event.target.value))?.code ?? '' }))}>
+              <label>บัญชีคู่รายการ<select className="form-select" value={templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateOffset(Number(event.target.value))}>
                 <option value="">ไม่ระบุ</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select></label>
               <div className="biq-review-actions">
                 <Button type="button" variant="ghost" onClick={() => { setShowTraining(false); train.reset() }}>ยกเลิก</Button>
-                <Button type="button" disabled={!trainingOptions.data || !templateName.trim() || !baseValue('journal_code') || dirty || train.isPending}
+                <Button type="button" disabled={!trainingOptions.data || !templateName.trim() || !templateJournal || dirty || train.isPending}
                   isLoading={train.isPending} onClick={() => train.mutate({
                     name: templateName.trim(), category: entry.category,
                     partner_tax_id: baseValue('counterparty_tax_id'), partner_name: baseValue('counterparty_name'),
@@ -265,9 +274,9 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                       vat_amount: baseValue('vat'),
                       total_amount: baseValue('total'),
                     },
-                    journal_code: baseValue('journal_code'),
-                    account_id: trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code'))?.id || false,
-                    offset_account_id: trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code'))?.id || false,
+                    journal_code: templateJournal,
+                    account_id: (templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id) || false,
+                    offset_account_id: (templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id) || false,
                     entry_kind: baseValue('entry_kind') || 'invoice',
                   })}>บันทึกต้นแบบบริษัท</Button>
               </div>
@@ -295,15 +304,16 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
   const [requestedEntryId, setRequestedEntryId] = useState<number | null>(null)
   const queue = useQuery({
     queryKey: ['billing-review', staff, jobId, cursor],
-    queryFn: async () => {
-      const page = await reviewRequest<Queue>(staff, jobId, `?after=${cursor}`)
-      const sample = await billingIntakeRequest<{ representatives: Representative[] }>('review-representatives', {
-        headers: { 'X-Intake-Job': jobId },
-      }, staff)
-      return { ...page, representatives: sample.representatives }
-    },
+    queryFn: () => reviewRequest<Queue>(staff, jobId, `?after=${cursor}`),
     retry: false,
     refetchInterval: 10_000,
+  })
+  const samples = useQuery({
+    queryKey: ['billing-review-representatives', staff, jobId],
+    queryFn: () => billingIntakeRequest<{ representatives: Representative[] }>('review-representatives', {
+      headers: { 'X-Intake-Job': jobId },
+    }, staff),
+    retry: false,
   })
   const detailKey = ['billing-review', staff, jobId, active?.id, 'detail']
   const detail = useQuery({
@@ -382,12 +392,12 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
       {queue.isPending && <p role="status">กำลังโหลดรายการ OCR…</p>}
       {queue.error && <p className="biq-notice biq-error" role="alert">{queue.error.message}</p>}
       {queue.data?.rows.length === 0 && <p className="biq-empty">รายการจะปรากฏหลังจาก OCR และซิงก์ชีตเสร็จ</p>}
-      {!!queue.data?.representatives?.length && (
+      {!!samples.data?.representatives?.length && (
         <section className="biq-training-samples" aria-label="ตัวอย่างเอกสารแต่ละประเภท">
           <h3>ตัวอย่างเอกสารในงวดนี้</h3>
           <p>แสดงหนึ่งรายการต่อชนิดเอกสาร พร้อมภาพต้นฉบับและขาบัญชีที่ระบบเตรียมไว้</p>
           <div className="biq-training-samples-grid">
-            {queue.data.representatives.map((item) => (
+            {samples.data?.representatives.map((item) => (
               <article key={`${item.category}:${item.document_type}`}>
                 <div className="biq-source-preview-heading">
                   <strong>{categoryLabels[item.category] ?? item.category} · {item.document_type}</strong>
