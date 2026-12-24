@@ -292,11 +292,16 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                     <div className="biq-upload-actions">
                       {!!files.length && <p className="biq-upload-count" role="status">รับแล้ว {received} จาก {files.length} ไฟล์</p>}
                       <Button type="submit" disabled={!category || !remaining.length || !!jobQuery.error}
-                        isLoading={upload.isPending}>{remaining.length ? `${uploadPurpose === 'training' ? 'อัปโหลดตัวอย่างฝึก' : 'อัปโหลด'} ${remaining.length} ไฟล์` : 'อัปโหลดเอกสาร'}</Button>
+                        isLoading={upload.isPending}>{upload.isPending ? 'กำลังส่งไฟล์…' : remaining.length ? `${uploadPurpose === 'training' ? 'อัปโหลดตัวอย่างฝึก' : 'อัปโหลด'} ${remaining.length} ไฟล์` : 'อัปโหลดเอกสาร'}</Button>
                     </div>
-                    {!!received && !upload.isPending && <p className="biq-notice">{job.supports_accounting_setup && !job.sheet_exists
+                    {!!received && !upload.isPending && <p className="biq-notice" role="status">{job.supports_accounting_setup && !job.sheet_exists
                       ? 'เก็บไฟล์ใน Drive แล้ว ระบบจะเริ่ม OCR เมื่อ Google Sheet พร้อม'
-                      : 'ติดตามผล OCR ได้จากความคืบหน้าด้านบน'}</p>}
+                      : job.ocr_done < job.total ? 'รับไฟล์แล้ว กำลังรอผล OCR'
+                        : job.sheet_synced < job.total ? 'OCR เสร็จแล้ว กำลังรอซิงก์ลง Google Sheet'
+                          : 'ซิงก์ลงชีตแล้ว เปิดรายการเพื่อตรวจข้อมูลเทียบกับต้นฉบับ'}</p>}
+                    {!!received && !upload.isPending && job.supports_review && job.sheet_exists && (
+                      <a href="#billing-sheet-review-title">ไปที่รายการตรวจจากชีต</a>
+                    )}
                   </form>
                 ) : <p>ยังอัปโหลดไม่ได้ ตรวจสถานะการเตรียม Drive ของงวดด้านบน</p>}
               </Card>

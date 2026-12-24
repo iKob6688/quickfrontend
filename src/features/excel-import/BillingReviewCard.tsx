@@ -23,6 +23,20 @@ type Review = {
 }
 type SourcePreview = { preview_url: string; source_url: string; filename: string; page_start: number; page_end: number }
 
+function previewDate(value: Cell | undefined) {
+  if (typeof value === 'number' && value >= 1 && value < 100000) {
+    return new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000).toISOString().slice(0, 10)
+  }
+  const text = String(value ?? '').trim()
+  const match = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(text)
+  if (!match) return text
+  const [, day, month, rawYear] = match
+  const year = Number(rawYear) - (Number(rawYear) >= 2400 ? 543 : 0)
+  const iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
+  const date = new Date(iso)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : text
+}
+
 const bookingKinds = (category: string) => [
   { value: 'invoice', label: category === 'sale' ? 'ขายเชื่อ (Invoice)' : 'ซื้อเชื่อ (Vendor Bill)' },
   { value: 'cash_invoice', label: category === 'sale' ? 'ขายสด (Post + Payment)' : 'ซื้อสด (Post + Payment)' },
@@ -74,13 +88,21 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
   const [changes, setChanges] = useState<Record<string, Cell>>({})
   const [reviewed, setReviewed] = useState(review.reviewed)
   const [showTraining, setShowTraining] = useState(false)
+  const trainingHeading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (showTraining) trainingHeading.current?.focus()
+  }, [showTraining])
   const [templateJournal, setTemplateJournal] = useState('')
   const [templateAccount, setTemplateAccount] = useState<number | null>(null)
   const [templateOffset, setTemplateOffset] = useState<number | null>(null)
   const [templateName, setTemplateName] = useState('')
   const [numberGuidance, setNumberGuidance] = useState('อ่านเลขที่พิมพ์ในกรอบเลขที่เอกสารใกล้วันที่ ไม่ใช้ลายมือหรือเลขอ้างอิงที่เขียนริมเอกสาร')
   const [extractionGuidance, setExtractionGuidance] = useState('')
-  const baseValue = (key: string) => String(changes[key] ?? review.values[key] ?? '')
+  const baseValue = (key: string) => {
+    const value = changes[key] ?? review.values[key]
+    return review.fields.some((field) => field.key === key && field.kind === 'date')
+      ? previewDate(value) : String(value ?? '')
+  }
   const dirty = Object.keys(changes).length > 0 || reviewed !== review.reviewed
   useEffect(() => {
     onDirtyChange(dirty)
@@ -120,6 +142,15 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
     if (editable && dirty && !save.isPending && !loading) save.mutate()
   }
 
+  const supportsTraining = entry.category === 'sale' || entry.category === 'purchase'
+  const reviewNextStep = save.isPending ? 'กำลังบันทึกลง Google Sheet…'
+    : loading ? 'กำลังโหลดข้อมูลล่าสุดจาก Google Sheet…'
+      : dirty ? 'ตรวจค่าที่แก้แล้วกดบันทึกลงชีต'
+        : save.isSuccess ? (supportsTraining && editable
+          ? 'บันทึกลงชีตแล้ว เปิดตั้งต้นแบบ OCR หรือเลือกเอกสารแถวถัดไปได้เลย'
+          : 'บันทึกลงชีตแล้ว เลือกเอกสารแถวถัดไปได้เลย')
+          : editable ? 'เทียบข้อมูลกับต้นฉบับ แก้ช่องที่จำเป็น แล้วบันทึกลงชีต'
+            : 'เปิดดูข้อมูลที่บันทึกในชีต หรือเลือกเอกสารแถวถัดไป'
   const fields = review.fields.filter((field) => (field.section ?? 'ocr') === section)
   const groups = [
     { label: section === 'ocr' ? 'ข้อมูลเอกสาร' : 'ข้อมูลลงบัญชี', fields: fields.filter((field) => field.kind !== 'number') },
@@ -186,9 +217,9 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                     </select>
                   ) : <input
                     className="form-control"
-                    type={kind === 'date' && review.values[key] && !/^\d{4}-\d{2}-\d{2}$/.test(String(review.values[key])) ? 'text' : kind}
+                    type={kind === 'date' && previewDate(review.values[key]) && !/^\d{4}-\d{2}-\d{2}$/.test(previewDate(review.values[key])) ? 'text' : kind}
                     step={kind === 'number' ? 'any' : undefined}
-                    value={String(changes[key] ?? review.values[key] ?? '')}
+                    value={baseValue(key)}
                     disabled={save.isPending || loading}
                     onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}
                   />}
@@ -223,19 +254,21 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
           <Button type="submit" disabled={!dirty || loading} isLoading={save.isPending}>บันทึกลงชีต</Button>
         </div>
       )}
-      {editable && (entry.category === 'sale' || entry.category === 'purchase') && (
+      <p className="biq-notice" role="status">{reviewNextStep}</p>
+      {save.error && <p className="biq-notice biq-error" role="alert">{save.error.message}</p>}
+      {editable && supportsTraining && (
         <section className="biq-training">
           {!showTraining ? (
-            <Button type="button" size="sm" variant="ghost" onClick={() => {
+            <Button type="button" size="sm" variant="secondary" disabled={dirty || loading || save.isPending} onClick={() => {
               setTemplateName(`${baseValue('counterparty_name') || 'คู่ค้า'} — ${entry.category === 'sale' ? 'ขาย' : 'ซื้อ'}`)
               setTemplateJournal(baseValue('journal_code'))
               setTemplateAccount(null)
               setTemplateOffset(null)
               setShowTraining(true)
-            }}>บันทึกเอกสารนี้เป็นต้นแบบบริษัท</Button>
+            }}>ตั้งต้นแบบ OCR จากแถวนี้</Button>
           ) : (
             <div className="biq-training-form">
-              <h4>ฝึกต้นแบบจากรายการที่แก้ถูกแล้ว</h4>
+              <h4 ref={trainingHeading} tabIndex={-1}>ยืนยันต้นแบบ OCR</h4>
               <p>ระบบจะใช้ค่าที่แก้และบันทึกใน Review เป็นตัวอย่างสอน OCR สำหรับเลขที่เอกสาร วันที่ คู่ค้า เลขภาษี ยอดก่อน VAT และ VAT ในเอกสารชนิดเดียวกันครั้งถัดไป</p>
               <dl className="biq-training-examples" aria-label="ตัวอย่างข้อมูลที่จะใช้สอน OCR">
                 {[
@@ -243,9 +276,15 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                   ['เลขภาษีคู่ค้า', 'counterparty_tax_id'], ['ยอดก่อน VAT', 'untaxed'], ['VAT', 'vat'],
                 ].map(([label, key]) => <div key={key}><dt>{label}</dt><dd>{baseValue(key) || 'ยังไม่มีข้อมูล'}</dd></div>)}
               </dl>
-              {dirty && <p className="biq-error">มีการแก้ไขที่ยังไม่บันทึกลง Sheet บันทึกแถวก่อน แล้วเปิดต้นแบบใหม่เพื่อให้ข้อมูลตรงกัน</p>}
+              {dirty && <p className="biq-error">มีการแก้ไขที่ยังไม่บันทึกลง Sheet กดบันทึกลงชีต แล้วกลับมายืนยันต้นแบบในส่วนนี้</p>}
               {trainingOptions.isPending && <p role="status">กำลังโหลด Journal และผังบัญชีบริษัท…</p>}
-              {trainingOptions.error && <p className="biq-error" role="alert">{trainingOptions.error.message}</p>}
+              {trainingOptions.error && <div role="alert">
+                <p className="biq-error">{trainingOptions.error.message}</p>
+                <Button type="button" size="sm" variant="secondary" onClick={() => void trainingOptions.refetch()}>ลองโหลด Journal และบัญชีอีกครั้ง</Button>
+              </div>}
+              {trainingOptions.data && !templateJournal && <p role="status">เลือก Journal เพื่อเปิดปุ่มบันทึกต้นแบบ</p>}
+              {!baseValue('date') && <p role="status">กรอกวันที่เอกสารใน Preview แล้วบันทึกลงชีตก่อนยืนยันต้นแบบ</p>}
+              {train.isPending && <p role="status">กำลังบันทึกต้นแบบ OCR…</p>}
               <label>ชื่อต้นแบบ<input className="form-control" value={templateName} maxLength={120} onChange={(event) => setTemplateName(event.target.value)} /></label>
               <label>ตำแหน่งเลขที่เอกสาร<input className="form-control" value={numberGuidance} maxLength={500} onChange={(event) => setNumberGuidance(event.target.value)} /></label>
               <label>คำแนะนำการอ่านเอกสาร<textarea className="form-control" rows={2} maxLength={2000} value={extractionGuidance} onChange={(event) => setExtractionGuidance(event.target.value)} placeholder="เช่น อ่านวันที่บนหัวใบกำกับ ไม่ใช้วันที่ส่งสินค้า" /></label>
@@ -260,7 +299,7 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
               </select></label>
               <div className="biq-review-actions">
                 <Button type="button" variant="ghost" onClick={() => { setShowTraining(false); train.reset() }}>ยกเลิก</Button>
-                <Button type="button" disabled={!trainingOptions.data || !templateName.trim() || !templateJournal || dirty || train.isPending}
+                <Button type="button" disabled={!trainingOptions.data || !templateName.trim() || !templateJournal || !/^\d{4}-\d{2}-\d{2}$/.test(baseValue('date')) || dirty || train.isPending}
                   isLoading={train.isPending} onClick={() => train.mutate({
                     name: templateName.trim(), category: entry.category,
                     partner_tax_id: baseValue('counterparty_tax_id'), partner_name: baseValue('counterparty_name'),
@@ -281,12 +320,11 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                   })}>บันทึกต้นแบบบริษัท</Button>
               </div>
               {train.error && <p className="biq-error" role="alert">{train.error.message}</p>}
-              {train.isSuccess && <p className="biq-notice" role="status">บันทึกต้นแบบบริษัทแล้ว</p>}
+              {train.isSuccess && <p className="biq-notice" role="status">บันทึกต้นแบบแล้ว ใช้กับเอกสารใหม่ที่ตรงกับคู่ค้าและประเภทนี้ได้ เลือกแถวถัดไปได้เลย</p>}
             </div>
           )}
         </section>
       )}
-      {save.error && <p className="biq-notice biq-error" role="alert">{save.error.message}</p>}
     </form>
   )
 }
