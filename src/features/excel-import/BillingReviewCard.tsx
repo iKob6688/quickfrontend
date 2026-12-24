@@ -118,8 +118,9 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
       return refresh(updated)
     },
   })
-  const templateCategory = entry.category === 'expense' ? 'purchase' : entry.category
-  const fromExpense = entry.category === 'expense'
+  const [templateCategory, setTemplateCategory] = useState(entry.category)
+  const [templateKind, setTemplateKind] = useState('invoice')
+  const journalType = templateKind === 'entry' ? 'general' : templateCategory === 'sale' ? 'sale' : 'purchase'
   const trainingOptions = useQuery({
     queryKey: ['billing-training-options', jobId],
     queryFn: () => billingIntakeRequest<TrainingOptions>('training', { headers: { 'X-Intake-Job': jobId } }, true),
@@ -144,7 +145,10 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
     if (editable && dirty && !save.isPending && !loading) save.mutate()
   }
 
-  const supportsTraining = templateCategory === 'sale' || templateCategory === 'purchase'
+  const supportsTraining = ['sale', 'purchase', 'expense'].includes(entry.category)
+  const mainAccount = templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id
+  const offsetAccount = templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id
+  const accountsReady = Boolean(mainAccount && offsetAccount && mainAccount !== offsetAccount)
   const reviewNextStep = save.isPending ? 'กำลังบันทึกลง Google Sheet…'
     : loading ? 'กำลังโหลดข้อมูลล่าสุดจาก Google Sheet…'
       : dirty ? 'ตรวจค่าที่แก้แล้วกดบันทึกลงชีต'
@@ -264,14 +268,30 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
             <Button type="button" size="sm" variant="secondary" disabled={dirty || loading || save.isPending} onClick={() => {
               setTemplateName(`${baseValue('counterparty_name') || 'คู่ค้า'} — ${entry.category === 'sale' ? 'ขาย' : 'ซื้อ'}`)
               setTemplateJournal(baseValue('journal_code'))
-              setTemplateAccount(fromExpense ? 0 : null)
-              setTemplateOffset(fromExpense ? 0 : null)
+              setTemplateCategory(entry.category)
+              setTemplateKind(baseValue('entry_kind') || 'invoice')
+              setTemplateAccount(null)
+              setTemplateOffset(null)
               setShowTraining(true)
-            }}>{fromExpense ? 'ตั้งต้นแบบซื้อจากแถวนี้' : 'ตั้งต้นแบบ OCR จากแถวนี้'}</Button>
+            }}>ตั้งต้นแบบ OCR จากแถวนี้</Button>
           ) : (
             <div className="biq-training-form">
               <h4 ref={trainingHeading} tabIndex={-1}>ยืนยันต้นแบบ OCR</h4>
-              {fromExpense && <p>ต้นแบบนี้ใช้กับเอกสารประเภทซื้อ เลือกขาบัญชีของต้นแบบด้านล่าง</p>}
+              <label>ประเภทต้นแบบ<select className="form-select" value={templateCategory} onChange={(event) => {
+                setTemplateCategory(event.target.value)
+                setTemplateKind('invoice')
+                setTemplateJournal('')
+                setTemplateAccount(0)
+                setTemplateOffset(0)
+              }}>
+                {Object.entries(categoryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select></label>
+              <label>วิธีลงบัญชี<select className="form-select" value={templateKind} onChange={(event) => {
+                if ((event.target.value === 'entry') !== (templateKind === 'entry')) setTemplateJournal('')
+                setTemplateKind(event.target.value)
+              }}>
+                {bookingKinds(templateCategory).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </select></label>
               <p>ระบบจะใช้ค่าที่แก้และบันทึกใน Review เป็นตัวอย่างสอน OCR สำหรับเลขที่เอกสาร วันที่ คู่ค้า เลขภาษี ยอดก่อน VAT และ VAT ในเอกสารชนิดเดียวกันครั้งถัดไป</p>
               <dl className="biq-training-examples" aria-label="ตัวอย่างข้อมูลที่จะใช้สอน OCR">
                 {[
@@ -287,23 +307,23 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
               </div>}
               {trainingOptions.data && !templateJournal && <p role="status">เลือก Journal เพื่อเปิดปุ่มบันทึกต้นแบบ</p>}
               {!baseValue('date') && <p role="status">กรอกวันที่เอกสารใน Preview แล้วบันทึกลงชีตก่อนยืนยันต้นแบบ</p>}
-              {fromExpense && !templateAccount && <p role="status">เลือกบัญชีหลักของต้นแบบซื้อเพื่อเปิดปุ่มบันทึก</p>}
+              {trainingOptions.data && !accountsReady && <p role="status">เลือกบัญชีเดบิตและเครดิตคนละบัญชีเพื่อบันทึกต้นแบบ</p>}
               {train.isPending && <p role="status">กำลังบันทึกต้นแบบ OCR…</p>}
               <label>ชื่อต้นแบบ<input className="form-control" value={templateName} maxLength={120} onChange={(event) => setTemplateName(event.target.value)} /></label>
               <label>ตำแหน่งเลขที่เอกสาร<input className="form-control" value={numberGuidance} maxLength={500} onChange={(event) => setNumberGuidance(event.target.value)} /></label>
               <label>คำแนะนำการอ่านเอกสาร<textarea className="form-control" rows={2} maxLength={2000} value={extractionGuidance} onChange={(event) => setExtractionGuidance(event.target.value)} placeholder="เช่น อ่านวันที่บนหัวใบกำกับ ไม่ใช้วันที่ส่งสินค้า" /></label>
               <label>Journal<select className="form-select" value={templateJournal} onChange={(event) => setTemplateJournal(event.target.value)}>
-                <option value="">เลือก Journal</option>{trainingOptions.data?.journals.filter((item) => item.type === (entry.category === 'sale' ? 'sale' : 'purchase')).map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
+                <option value="">เลือก Journal</option>{trainingOptions.data?.journals.filter((item) => item.type === journalType).map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
               </select></label>
-              <label>บัญชีหลัก<select className="form-select" value={templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateAccount(Number(event.target.value))}>
-                <option value="">{fromExpense ? 'เลือกบัญชีหลักของต้นแบบซื้อ' : 'ใช้บัญชีที่เลือกใน Review'}</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              <label>บัญชีหลัก ({templateCategory === 'sale' ? 'เครดิต' : 'เดบิต'})<select className="form-select" value={templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateAccount(Number(event.target.value))}>
+                <option value="">เลือกบัญชีหลัก</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select></label>
-              <label>บัญชีคู่รายการ<select className="form-select" value={templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateOffset(Number(event.target.value))}>
-                <option value="">ไม่ระบุ</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              <label>บัญชีคู่รายการ ({templateCategory === 'sale' ? 'เดบิต' : 'เครดิต'})<select className="form-select" value={templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateOffset(Number(event.target.value))}>
+                <option value="">เลือกบัญชีคู่รายการ</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select></label>
               <div className="biq-review-actions">
                 <Button type="button" variant="ghost" onClick={() => { setShowTraining(false); train.reset() }}>ยกเลิก</Button>
-                <Button type="button" disabled={!trainingOptions.data || !templateName.trim() || !templateJournal || (fromExpense && !templateAccount) || !/^\d{4}-\d{2}-\d{2}$/.test(baseValue('date')) || dirty || train.isPending}
+                <Button type="button" disabled={!trainingOptions.data || !templateName.trim() || !templateJournal || !accountsReady || !/^\d{4}-\d{2}-\d{2}$/.test(baseValue('date')) || dirty || train.isPending}
                   isLoading={train.isPending} onClick={() => train.mutate({
                     name: templateName.trim(), category: templateCategory,
                     partner_tax_id: baseValue('counterparty_tax_id'), partner_name: baseValue('counterparty_name'),
@@ -320,7 +340,7 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                     journal_code: templateJournal,
                     account_id: (templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id) || false,
                     offset_account_id: (templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id) || false,
-                    entry_kind: fromExpense ? 'invoice' : baseValue('entry_kind') || 'invoice',
+                    entry_kind: templateKind,
                   })}>บันทึกต้นแบบบริษัท</Button>
               </div>
               {train.error && <p className="biq-error" role="alert">{train.error.message}</p>}
