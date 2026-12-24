@@ -215,10 +215,10 @@ export function BillingReviewCard({ jobId, staff, editable, onChange }: Props) {
   const [confirmScope, setConfirmScope] = useState<BulkReview['scope'] | null>(null)
   const bulk = useMutation({
     mutationFn: (data: BulkReview) => reviewRequest<BulkResult>(staff, jobId, '/bulk', data),
-    onSuccess: async (result) => {
+    onSuccess: (result) => {
       setCheckedIds(result.issues.map(({ id }) => id))
       setSavedId(null)
-      await Promise.all([
+      void Promise.allSettled([
         queryClient.invalidateQueries({ queryKey: ['billing-review', staff, jobId] }),
         queryClient.invalidateQueries({ queryKey: ['billing-ledger', jobId] }),
         onChange(),
