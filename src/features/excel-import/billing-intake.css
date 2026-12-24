@@ -131,6 +131,10 @@
 .biq-training-form { padding: .85rem; border: 1px solid var(--biq-line); border-radius: .7rem; background: #fff; }
 .biq-training-form h4, .biq-training-form p { margin: 0; }
 .biq-training-form label { display: grid; gap: .25rem; }
+.biq-training-examples { display: grid; gap: .25rem; margin: 0; padding: .65rem; border-radius: .55rem; background: #f1f6fc; }
+.biq-training-examples div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .5rem; }
+.biq-training-examples dt { color: #64748b; }
+.biq-training-examples dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .biq-training-samples { display: grid; gap: .75rem; margin-bottom: 1rem; }
 .biq-training-samples h3, .biq-training-samples p { margin: 0; }
 .biq-training-samples-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .75rem; }

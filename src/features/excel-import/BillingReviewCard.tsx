@@ -227,7 +227,13 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
           ) : (
             <div className="biq-training-form">
               <h4>ฝึกต้นแบบจากรายการที่แก้ถูกแล้ว</h4>
-              <p>ใช้กับคู่ค้าและประเภทเอกสารที่ตรงกันในงวดถัดไป ตรวจข้อมูลตัวอย่างให้ถูกก่อนบันทึกต้นแบบ</p>
+              <p>ระบบจะใช้ค่าที่แก้และบันทึกใน Review เป็นตัวอย่างสอน OCR สำหรับเลขที่เอกสาร วันที่ คู่ค้า เลขภาษี ยอดก่อน VAT และ VAT ในเอกสารชนิดเดียวกันครั้งถัดไป</p>
+              <dl className="biq-training-examples" aria-label="ตัวอย่างข้อมูลที่จะใช้สอน OCR">
+                {[
+                  ['เลขที่เอกสาร', 'number'], ['วันที่', 'date'], ['ชื่อคู่ค้า', 'counterparty_name'],
+                  ['เลขภาษีคู่ค้า', 'counterparty_tax_id'], ['ยอดก่อน VAT', 'untaxed'], ['VAT', 'vat'],
+                ].map(([label, key]) => <div key={key}><dt>{label}</dt><dd>{baseValue(key) || 'ยังไม่มีข้อมูล'}</dd></div>)}
+              </dl>
               {dirty && <p className="biq-error">มีการแก้ไขที่ยังไม่บันทึกลง Sheet บันทึกแถวก่อน แล้วเปิดต้นแบบใหม่เพื่อให้ข้อมูลตรงกัน</p>}
               {trainingOptions.isPending && <p role="status">กำลังโหลด Journal และผังบัญชีบริษัท…</p>}
               {trainingOptions.error && <p className="biq-error" role="alert">{trainingOptions.error.message}</p>}
@@ -250,6 +256,15 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                     name: templateName.trim(), category: entry.category,
                     partner_tax_id: baseValue('counterparty_tax_id'), partner_name: baseValue('counterparty_name'),
                     number_guidance: numberGuidance, extraction_guidance: extractionGuidance,
+                    field_examples: {
+                      document_number: baseValue('number'),
+                      document_date: baseValue('date'),
+                      counterparty_tax_id: baseValue('counterparty_tax_id'),
+                      counterparty_name: baseValue('counterparty_name'),
+                      amount_untaxed: baseValue('untaxed'),
+                      vat_amount: baseValue('vat'),
+                      total_amount: baseValue('total'),
+                    },
                     journal_code: baseValue('journal_code'),
                     account_id: trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code'))?.id || false,
                     offset_account_id: trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code'))?.id || false,
