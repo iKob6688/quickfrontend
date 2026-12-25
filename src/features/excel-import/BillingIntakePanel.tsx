@@ -36,6 +36,8 @@ type Job = {
   submitted_at?: string | false
   can_reopen?: boolean
   can_manage?: boolean
+  write_locked_by_trial?: boolean
+  training_onboarding?: { required: boolean; ready_categories: string[] }
 }
 
 type UploadItem = { id: string; file: File; state: 'ready' | 'sending' | 'accepted' | 'failed'; message?: string }
@@ -84,6 +86,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
         updateFile(item.id, 'sending')
         const body = new FormData()
         body.append('category', category)
+        body.append('purpose', uploadPurpose)
         body.append('document', item.file)
         try {
           await billingIntakeRequest<Job>('upload', {
@@ -139,14 +142,18 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!remaining.length || !category || upload.isPending) return
+    if (!remaining.length || !category || categoryLocked || upload.isPending || jobQuery.data?.write_locked_by_trial) return
     upload.mutate(remaining)
   }
 
   const job = jobQuery.data
   const accessLost = jobQuery.error instanceof IntakeError && [401, 403].includes(jobQuery.error.status)
 
+  const onboarding = job?.training_onboarding
+  const categoryLocked = !!category && !!onboarding?.required && uploadPurpose === 'regular'
+    && !onboarding.ready_categories.includes(category)
   const submitted = Boolean(job?.submitted_at)
+  const trialWriteLocked = Boolean(job?.write_locked_by_trial)
   const sheetSyncTime = job?.sheet_synced_at
     ? new Date(job.sheet_synced_at.replace(' ', 'T') + 'Z').toLocaleString('th-TH', {
       dateStyle: 'medium', timeStyle: 'short', calendar: 'gregory',
@@ -198,6 +205,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                 ))}
               </dl>
               {job.failed > 0 && <p className="biq-notice biq-error">พบ {job.failed} ไฟล์ที่ประมวลผลไม่สำเร็จ</p>}
+              {trialWriteLocked && <p className="biq-notice" role="status">เปิดดูรายการเดิมได้ ยืนยันอีเมลหรือเปิดใช้งานแพ็กเกจเพื่อแก้ไขงานบัญชี</p>}
             </section>
 
             {(job.supports_accounting_setup || job.sheet_exists) && (
@@ -241,11 +249,11 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
               </section>
             )}
 
-            {job.supports_accounting_setup && (
+            {job.supports_accounting_setup && !trialWriteLocked && (
               <BillingAccountingCard jobId={String(job.id)} staff={staff} sheetExists={Boolean(job.sheet_exists)}
                 onChange={() => queryClient.invalidateQueries({ queryKey })} />
             )}
-            {!submitted && job.can_manage !== false && (
+            {!submitted && !trialWriteLocked && job.can_manage !== false && (
               <Card className="biq-card biq-upload-card" header={<h2>อัปโหลดเอกสาร</h2>}>
                 {job.can_upload ? (
                   <form className="biq-upload" onSubmit={submit}>
@@ -265,6 +273,9 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                         ))}
                       </fieldset>
                     )}
+                    {onboarding?.required && !onboarding.ready_categories.length && (
+                      <p className="biq-notice" role="status">เริ่มจากอัปโหลดตัวอย่างและยืนยันต้นแบบ OCR เพื่อเปิดรับเอกสารของประเภทนั้น</p>
+                    )}
                     <div className="biq-upload-inputs">
                     <label>
                       ประเภทเอกสารสำหรับไฟล์ที่ส่ง
@@ -279,6 +290,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                     <ExcelFileDropzone accept=".pdf,.jpg,.jpeg,.png" help="เลือกได้หลายไฟล์ · PDF, JPG หรือ PNG"
                       label="เลือกไฟล์เอกสาร" multiple disabled={upload.isPending} onSelect={selectFiles} />
                     </div>
+                    {categoryLocked && <p className="biq-notice" role="status">ประเภทนี้ยังไม่มีต้นแบบที่ยืนยันแล้ว เลือก «สร้างต้นแบบ OCR» เพื่อส่งไฟล์ตัวอย่าง</p>}
                     {!!files.length && (
                       <ul className="biq-upload-list" aria-label="รายการไฟล์อัปโหลด">
                         {files.map(({ id, file, state, message }) => (
@@ -304,7 +316,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                     )}
                     <div className="biq-upload-actions">
                       {!!files.length && <p className="biq-upload-count" role="status">รับแล้ว {received} จาก {files.length} ไฟล์</p>}
-                      <Button type="submit" disabled={!category || !remaining.length || !!jobQuery.error}
+                      <Button type="submit" disabled={!category || categoryLocked || !remaining.length || !!jobQuery.error}
                         isLoading={upload.isPending}>{upload.isPending ? 'กำลังส่งไฟล์…' : remaining.length ? `${uploadPurpose === 'training' ? 'อัปโหลดตัวอย่างฝึก' : 'อัปโหลด'} ${remaining.length} ไฟล์` : 'อัปโหลดเอกสาร'}</Button>
                     </div>
                     {!!received && !upload.isPending && <p className="biq-notice" role="status">{job.supports_accounting_setup && !job.sheet_exists
@@ -326,9 +338,9 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
 
             {job.supports_review && (!job.supports_accounting_setup || job.sheet_exists) && (
               <>
-                <BillingReviewCard jobId={String(job.id)} staff={staff} editable={!submitted} trainingMode={uploadPurpose === 'training'}
+                <BillingReviewCard jobId={String(job.id)} staff={staff} editable={!submitted && !trialWriteLocked} trainingMode={uploadPurpose === 'training'}
                   onChange={() => queryClient.invalidateQueries({ queryKey })} />
-                {!submitted && (
+                {!submitted && !trialWriteLocked && (
                   <section className="biq-handoff" aria-label="ส่งงานให้ Billing">
                     <p>{job.can_submit ? 'รายการพร้อมส่งให้ Billing' : 'ตรวจรายการให้ครบและรอ Billing อ่านผลจากชีตก่อนส่งงาน'}</p>
                     <Button disabled={!job.can_submit || !!jobQuery.error} isLoading={handoff.isPending}
