@@ -37,6 +37,7 @@ type Job = {
   can_reopen?: boolean
   can_manage?: boolean
   write_locked_by_trial?: boolean
+  workspace_upload_routes?: string[]
   training_onboarding?: { required: boolean; ready_categories: string[] }
 }
 
@@ -151,6 +152,7 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
 
   const onboarding = job?.training_onboarding
   const categoryLocked = !!category && !!onboarding?.required && uploadPurpose === 'regular'
+    && !['payment', 'receipt'].includes(category)
     && !onboarding.ready_categories.includes(category)
   const submitted = Boolean(job?.submitted_at)
   const trialWriteLocked = Boolean(job?.write_locked_by_trial)
@@ -285,11 +287,15 @@ export function BillingIntakePanel({ staffWorkspace }: { staffWorkspace?: string
                         <option value="purchase">ซื้อ</option>
                         <option value="sale">ขาย</option>
                         <option value="expense">ค่าใช้จ่าย</option>
+                        {job.workspace_upload_routes?.includes('payment') && <option value="payment">จ่าย · กระทบยอดธนาคาร</option>}
+                        {job.workspace_upload_routes?.includes('receipt') && <option value="receipt">รับ · กระทบยอดธนาคาร</option>}
+                        {job.workspace_upload_routes?.includes('adjustment') && <option value="adjustment">ปรับปรุง · รายการรายวัน</option>}
                       </select>
                     </label>
                     <ExcelFileDropzone accept=".pdf,.jpg,.jpeg,.png" help="เลือกได้หลายไฟล์ · PDF, JPG หรือ PNG"
                       label="เลือกไฟล์เอกสาร" multiple disabled={upload.isPending} onSelect={selectFiles} />
                     </div>
+                    {['payment', 'receipt'].includes(category) && <p className="biq-notice">ตรวจทิศทางและจับคู่รายการเดินบัญชีในแท็บ Bank Review ของชีตงวดนี้</p>}
                     {categoryLocked && <p className="biq-notice" role="status">ประเภทนี้ยังไม่มีต้นแบบที่ยืนยันแล้ว เลือก «สร้างต้นแบบ OCR» เพื่อส่งไฟล์ตัวอย่าง</p>}
                     {!!files.length && (
                       <ul className="biq-upload-list" aria-label="รายการไฟล์อัปโหลด">

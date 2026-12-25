@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { billingIntakeRequest, saveBillingTrainingTemplate, type TrainingOptions } from './billingIntakeApi'
+import { billingIntakeRequest, saveBillingTrainingTemplate, type TrainingAccountRule, type TrainingOptions } from './billingIntakeApi'
 
 type Cell = string | number | boolean
 type Section = 'ocr' | 'accounting' | 'training'
@@ -18,9 +18,18 @@ type Review = {
   values: Record<string, Cell>
   issue: string
   source_text?: string
+  detail_count?: number
+  details_revision?: string
+  details_editable?: boolean
+  details?: Record<string, Cell | null>[]
   reviewed: boolean
   editable?: boolean
 }
+const detailLabels = {
+  description: 'รายการ', account_code: 'บัญชี', quantity: 'จำนวน', unit_price: 'ราคาต่อหน่วย',
+  tax_code: 'VAT', wht_code: 'หัก ณ ที่จ่าย', debit: 'เดบิต', credit: 'เครดิต',
+}
+
 type SourcePreview = { preview_url: string; source_url: string; filename: string; page_start: number; page_end: number }
 
 function previewDate(value: Cell | undefined) {
@@ -88,12 +97,15 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
 }) {
   const queryClient = useQueryClient()
   const [changes, setChanges] = useState<Record<string, Cell>>({})
+  const [detailChanges, setDetailChanges] = useState<Record<string, Record<string, string>>>({})
+  const detailsDirty = Object.keys(detailChanges).length > 0
   const [reviewedOverride, setReviewedOverride] = useState<boolean | null>(null)
   const reviewed = reviewedOverride ?? review.reviewed
   const showTraining = section === 'training'
   const [templateJournal, setTemplateJournal] = useState<string | null>(null)
   const [templateAccount, setTemplateAccount] = useState<number | null>(null)
   const [templateOffset, setTemplateOffset] = useState<number | null>(null)
+  const [accountRulesOverride, setAccountRules] = useState<TrainingAccountRule[] | null>(null)
   const [templateName, setTemplateName] = useState<string | null>(null)
   const [numberGuidance, setNumberGuidance] = useState('')
   const [extractionGuidance, setExtractionGuidance] = useState('')
@@ -104,9 +116,9 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
   }
   const dirty = Object.keys(changes).length > 0 || reviewed !== review.reviewed
   useEffect(() => {
-    onDirtyChange(dirty)
+    onDirtyChange(dirty || detailsDirty)
     return () => onDirtyChange(false)
-  }, [dirty, onDirtyChange])
+  }, [dirty, detailsDirty, onDirtyChange])
   const save = useMutation({
     mutationFn: () => reviewRequest<Review>(staff, jobId, `/${entry.id}`, {
       revision: review.revision, changes, reviewed,
@@ -114,6 +126,15 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
     onSuccess: (updated) => {
       setChanges({})
       setReviewedOverride(null)
+      return refresh(updated)
+    },
+  })
+  const saveDetails = useMutation({
+    mutationFn: () => reviewRequest<Review>(staff, jobId, `/${entry.id}`, {
+      revision: review.revision, details_revision: review.details_revision, details_changes: detailChanges,
+    }),
+    onSuccess: (updated) => {
+      setDetailChanges({})
       return refresh(updated)
     },
   })
@@ -129,6 +150,12 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
     enabled: showTraining,
     retry: false,
   })
+  const accountRules = accountRulesOverride ?? trainingOptions.data?.templates.find(
+    (item) => item.name === name.trim() && item.category === templateCategory,
+  )?.detail_account_rules ?? []
+  const updateAccountRule = (index: number, values: Partial<TrainingAccountRule>) => {
+    setAccountRules(accountRules.map((rule, position) => position === index ? { ...rule, ...values } : rule))
+  }
   const train = useMutation({
     mutationFn: async (data: Record<string, unknown>) => {
       if (dirty) await save.mutateAsync()
@@ -147,10 +174,10 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (editable && dirty && !save.isPending && !train.isPending && !loading) save.mutate()
+    if (editable && !detailsDirty && dirty && !saveDetails.isPending && !save.isPending && !train.isPending && !loading) save.mutate()
   }
 
-  const busy = save.isPending || train.isPending || loading
+  const busy = saveDetails.isPending || save.isPending || train.isPending || loading
   const supportsTraining = ['sale', 'purchase', 'expense'].includes(entry.category)
   const mainAccount = templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id
   const offsetAccount = templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id
@@ -168,7 +195,7 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
   const validJournal = trainingOptions.data?.journals.some((item) => item.type === journalType && item.code === journal)
   const missingTemplateFields = [
     !/^\d{4}-\d{2}-\d{2}$/.test(baseValue('date')) && 'วันที่เอกสาร',
-    !baseValue('counterparty_name').trim() && !/^\d{13}$/.test(baseValue('counterparty_tax_id').replace(/\D/g, '')) && 'ชื่อหรือเลขภาษีคู่ค้า',
+    templateKind !== 'entry' && !baseValue('counterparty_name').trim() && !/^\d{13}$/.test(baseValue('counterparty_tax_id').replace(/\D/g, '')) && 'ชื่อหรือเลขภาษีคู่ค้า',
     !name.trim() && 'ชื่อต้นแบบ',
     !validJournal && 'Journal',
     !accountsReady && 'บัญชีเดบิตและเครดิต',
@@ -193,8 +220,9 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
         </div>
         <Button type="button" size="sm" variant="ghost" disabled={busy} isLoading={loading}
           onClick={() => {
-            if (dirty && !window.confirm('โหลดข้อมูลจากชีตใหม่และละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่?')) return
+            if ((dirty || detailsDirty) && !window.confirm('โหลดข้อมูลจากชีตใหม่และละทิ้งการแก้ไขที่ยังไม่ได้บันทึกหรือไม่?')) return
             setChanges({})
+            setDetailChanges({})
             setReviewedOverride(null)
             save.reset()
             reload()
@@ -235,11 +263,11 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                       {fieldLabel}
                       {kind === 'checkbox' ? (
                         <input className="ms-2" type="checkbox" checked={Boolean(changes[key] ?? review.values[key])}
-                          disabled={busy}
+                          disabled={busy || detailsDirty}
                           onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.checked }))} />
                       ) : key === 'entry_kind' ? (
                         <select className="form-control" value={String(changes[key] ?? review.values[key] ?? 'invoice') || 'invoice'}
-                          disabled={busy}
+                          disabled={busy || detailsDirty}
                           onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}>
                           {bookingKinds(entry.category).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                         </select>
@@ -249,7 +277,7 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                         step={kind === 'number' ? 'any' : undefined}
                         placeholder={section !== 'accounting' ? 'อ่านไม่พบ' : undefined}
                         value={baseValue(key)}
-                        disabled={busy}
+                        disabled={busy || detailsDirty}
                         onChange={(event) => setChanges((current) => ({ ...current, [key]: event.target.value }))}
                       />}
                       {key === 'existing_move_name' && <small>เลข Invoice/Bill จาก SO, PO หรือ POS ใน Odoo</small>}
@@ -273,14 +301,52 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
               )}
             </fieldset>
           ))}
+          {staff && section === 'accounting' && !!review.details?.length && (
+            <section aria-label="รายละเอียดขาบัญชีที่ซิงก์แล้ว" className="biq-detail-lines">
+              <h4>รายละเอียดขาบัญชี ({review.detail_count ?? review.details.length})</h4>
+              <p>{review.details_editable ? 'บันทึกขาบัญชีก่อนยืนยันตรวจรายการ' : 'รายการนี้เปิดดูขาบัญชีได้'}</p>
+              <div className="biq-detail-table">
+                <table className="table table-sm">
+                  <thead><tr>{Object.values(detailLabels).map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                  <tbody>{review.details.map((row, index) => {
+                    const lineKey = String(row.line_key ?? '')
+                    return <tr key={lineKey || index}>{Object.keys(detailLabels).map((key) => {
+                      const original = String(row[key] ?? '')
+                      return <td key={key}>{review.details_editable && lineKey && !original.startsWith('=')
+                        ? <input className="form-control form-control-sm" aria-label={`${detailLabels[key as keyof typeof detailLabels]} บรรทัด ${index + 1}`}
+                            disabled={busy || dirty} value={detailChanges[lineKey]?.[key] ?? original}
+                            onChange={(event) => {
+                              const value = event.target.value
+                              setDetailChanges((current) => {
+                                const next = { ...current }
+                                const fields = { ...current[lineKey], [key]: value }
+                                if (value === original) delete fields[key]
+                                if (Object.keys(fields).length) next[lineKey] = fields
+                                else delete next[lineKey]
+                                return next
+                              })
+                            }} />
+                        : original || '—'}</td>
+                    })}</tr>
+                  })}</tbody>
+                </table>
+              </div>
+              {review.details_editable && <Button type="button" disabled={!detailsDirty || busy || dirty}
+                isLoading={saveDetails.isPending} onClick={() => saveDetails.mutate()}>บันทึกขาบัญชี</Button>}
+              {dirty && detailsDirty && <small role="status">บันทึกหรือยกเลิกการแก้ส่วนหนึ่งก่อนบันทึกอีกส่วน</small>}
+              {saveDetails.error && <p className="biq-error" role="alert">{saveDetails.error.message}</p>}
+              {(review.detail_count ?? 0) > review.details.length &&
+                <small>แสดง {review.details.length} บรรทัดแรก เปิดชีตเพื่อดูรายการทั้งหมด</small>}
+            </section>
+          )}
           {editable && !showTraining && (
             <div className="biq-review-actions">
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={reviewed} disabled={busy}
+                <input type="checkbox" checked={reviewed} disabled={busy || detailsDirty}
                   onChange={(event) => setReviewedOverride(event.target.checked)} />
                 ตรวจรายการนี้แล้ว
               </label>
-              <Button type="submit" disabled={!dirty || busy} isLoading={save.isPending}>บันทึกลงชีต</Button>
+              <Button type="submit" disabled={!dirty || busy || detailsDirty} isLoading={save.isPending}>บันทึกลงชีต</Button>
             </div>
           )}
           {(!showTraining || busy) && <p className="biq-notice" role="status">{reviewNextStep}</p>}
@@ -323,9 +389,32 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                   <label>บัญชีคู่รายการ ({templateCategory === 'sale' ? 'เดบิต' : 'เครดิต'})<select className="form-select" disabled={busy} value={templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id ?? ''} onChange={(event) => setTemplateOffset(Number(event.target.value))}>
                     <option value="">เลือกบัญชีคู่รายการ</option>{trainingOptions.data?.accounts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
                   </select></label>
+                  <fieldset>
+                    <legend>ขาบัญชีตามบรรทัด OCR</legend>
+                    <p>ใช้ข้อความจากบรรทัดที่อ่านได้เป็นเงื่อนไขเลือกบัญชีในงวดถัดไป</p>
+                    {accountRules.map((rule, index) => (
+                      <div className="biq-review-actions" key={index}>
+                        <label>คำอธิบายบรรทัด<input className="form-control" disabled={busy} maxLength={500}
+                          value={rule.description} onChange={(event) => updateAccountRule(index, { description: event.target.value })} /></label>
+                        {templateKind === 'entry' && <label>ฝั่งบัญชี<select className="form-select" disabled={busy}
+                          value={rule.side} onChange={(event) => updateAccountRule(index, { side: event.target.value === 'credit' ? 'credit' : 'debit' })}>
+                          <option value="debit">เดบิต</option><option value="credit">เครดิต</option>
+                        </select></label>}
+                        <label>บัญชี<select className="form-select" disabled={busy} value={rule.account_id || ''}
+                          onChange={(event) => updateAccountRule(index, { account_id: Number(event.target.value) })}>
+                          <option value="">เลือกบัญชี</option>
+                          {trainingOptions.data?.accounts.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
+                        </select></label>
+                        <Button type="button" variant="ghost" disabled={busy}
+                          onClick={() => setAccountRules(accountRules.filter((_, position) => position !== index))}>ลบขานี้</Button>
+                      </div>
+                    ))}
+                    <Button type="button" variant="secondary" disabled={busy || accountRules.length >= 200}
+                      onClick={() => setAccountRules([...accountRules, { description: '', side: templateKind === 'entry' ? 'debit' : 'item', account_id: 0 }])}>เพิ่มขาบัญชี</Button>
+                  </fieldset>
                   <div className="biq-review-actions">
                     <Button type="button" variant="ghost" disabled={busy} onClick={() => { setSection('ocr'); train.reset() }}>ยกเลิก</Button>
-                    <Button type="button" disabled={!trainingOptions.data || missingTemplateFields.length > 0 || busy}
+                    <Button type="button" disabled={!trainingOptions.data || missingTemplateFields.length > 0 || busy || detailsDirty || accountRules.some((rule) => !rule.description.trim() || !rule.account_id)}
                       isLoading={train.isPending} onClick={() => train.mutate({
                         name: name.trim(), category: templateCategory,
                         partner_tax_id: baseValue('counterparty_tax_id'), partner_name: baseValue('counterparty_name'),
@@ -343,6 +432,9 @@ function ReviewForm({ jobId, staff, entry, review, editable, refresh, reload, lo
                         account_id: (templateAccount ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('account_code').split(' | ')[0])?.id) || false,
                         offset_account_id: (templateOffset ?? trainingOptions.data?.accounts.find((item) => item.code === baseValue('offset_code').split(' | ')[0])?.id) || false,
                         entry_kind: templateKind,
+                        detail_account_rules: accountRules.map((rule) => ({
+                          ...rule, side: templateKind === 'entry' ? (rule.side === 'credit' ? 'credit' : 'debit') : 'item',
+                        })),
                       })}>{dirty ? 'ยืนยันต้นแบบและบันทึกลงชีต' : 'ยืนยันต้นแบบ'}</Button>
                   </div>
                   {train.error && !save.error && <p className="biq-error" role="alert">

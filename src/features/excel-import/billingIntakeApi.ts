@@ -53,11 +53,17 @@ export async function billingIntakeRequest<T>(
   return responseData
 }
 
+export type TrainingAccountRule = {
+  description: string
+  side: 'item' | 'debit' | 'credit'
+  account_id: number
+}
+
 export type TrainingOptions = {
   templates: {
     id: number; name: string; category: 'purchase' | 'sale'; partner_tax_id: string; partner_name: string
     number_guidance: string; extraction_guidance: string; journal_code: string
-    account_id: number; offset_account_id: number; entry_kind: string
+    account_id: number; offset_account_id: number; entry_kind: string; detail_account_rules?: TrainingAccountRule[]
   }[]
   journals: { code: string; label: string; type: 'sale' | 'purchase' }[]
   accounts: { id: number; code: string; label: string }[]
