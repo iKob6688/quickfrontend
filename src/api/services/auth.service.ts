@@ -54,7 +54,8 @@ export interface RegisterCompanyResponse {
   company_name: string
   admin_user_id: number
   admin_login: string
-  admin_password: string
+  admin_password?: string
+  already_registered?: boolean
 }
 
 // NOTE: axios baseURL is VITE_API_BASE_URL (= '/api'), so endpoint paths here must NOT start with '/api'
@@ -395,9 +396,7 @@ export async function switchCompany(companyId: number) {
 }
 
 export async function registerCompany(input: RegisterCompanyPayload) {
-  const masterKey = import.meta.env.VITE_REGISTER_MASTER_KEY
   const body = makeRpc({
-    master_key: masterKey,
     company_name: input.companyName,
     admin_email: input.adminEmail,
   })

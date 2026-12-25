@@ -38,14 +38,6 @@ export function BackendConnectionPage() {
       return
     }
 
-    const masterKey = import.meta.env.VITE_REGISTER_MASTER_KEY
-    if (!masterKey) {
-      setProvisionError(
-        'ระบบยังไม่ได้ตั้งค่า VITE_REGISTER_MASTER_KEY ใน environment ทำให้ไม่สามารถสร้างบริษัทใหม่ได้.',
-      )
-      return
-    }
-
     setIsSubmitting(true)
     try {
       const created = await registerCompany({
@@ -54,11 +46,12 @@ export function BackendConnectionPage() {
       })
       setResult(created)
 
-      // Optional: auto-login with newly created admin
-      await login({
-        login: created.admin_login,
-        password: created.admin_password,
-      })
+      if (created.admin_password) {
+        await login({
+          login: created.admin_login,
+          password: created.admin_password,
+        })
+      }
     } catch (error) {
       const apiErr = toApiError(error)
       setProvisionError(apiErr.message)
@@ -165,12 +158,6 @@ export function BackendConnectionPage() {
               สร้างบริษัทและเข้าสู่ระบบด้วย Admin ใหม่
             </Button>
 
-            <p className="mt-2 text-[11px] text-surfaceDark/70">
-              การเรียกใช้ endpoint นี้จะส่ง master key จาก environment ({' '}
-              <code className="text-[11px]">VITE_REGISTER_MASTER_KEY</code> ) ไป
-              ยัง Odoo addon <code>adt_th_api</code> เพื่อสร้างบริษัทและ user
-              admin อัตโนมัติ
-            </p>
           </form>
         </Card>
 
@@ -263,7 +250,7 @@ export function BackendConnectionPage() {
                 <p className="text-[11px] font-semibold text-surfaceDark/80">
                   รหัสผ่านเริ่มต้นของ Admin
                 </p>
-                <p className="text-[13px]">{result.admin_password}</p>
+                <p className="text-[13px]">{result.admin_password ?? 'ใช้รหัสผ่านของบัญชีเดิม'}</p>
                 <p className="mt-1 text-[11px] text-surfaceDark/70">
                   กรุณาจดเก็บรหัสผ่านนี้ไว้ในที่ปลอดภัย และเปลี่ยนรหัสผ่านทันทีหลังเข้าสู่ระบบ Odoo ครั้งแรก.
                 </p>
